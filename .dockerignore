@@ -1,0 +1,10 @@
+# real config holds the TMDB key and share password - never bake it into the image
+config/config.yaml
+config/category.yaml
+config/tidy.yaml
+
+data/
+tests/
+__pycache__/
+*.py[cod]
+.git/

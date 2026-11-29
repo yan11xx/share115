@@ -1,0 +1,7 @@
+[
+  {"fid": "1001", "name": "流浪地球.2019.1080p.WEB-DL.H264.AAC-WiKi.mp4", "size": 2147483648, "path": "/", "pick_code": "abc123pick"},
+  {"fid": "1002", "name": "流浪地球.2019.2160p.BluRay.x265.DV.AAC-WiKi.mkv", "size": 8589934592, "path": "/", "pick_code": "def456pick"},
+  {"fid": "1003", "name": "庆余年.2019.S01E01.1080p.WEB-DL.H264.AAC.mkv", "size": 1073741824, "path": "/Season 1", "pick_code": "season1pick"},
+  {"fid": "1004", "name": "庆余年.2019.S01E02.1080p.WEB-DL.H264.AAC.mkv", "size": 1073741824, "path": "/Season 1", "pick_code": "season1pick"},
+  {"fid": "1005", "name": "随机文件.不明来源.mp4", "size": 52428800, "path": "/", "pick_code": "unknown"}
+]

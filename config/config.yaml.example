@@ -1,0 +1,48 @@
+# 主配置示例
+db_path: /data/share_organizer.db
+
+# 默认 dry-run：只输出整理计划，不写任何文件
+dry_run: true
+
+share:
+  code: "your_share_code"
+  password: "your_share_password"
+  # strm 写入目录（映射到 Emby 媒体库）
+  local_path: /media/share
+  video_suffix: [mp4, mkv, ts, avi, iso]
+  image_suffix: [jpg, png, webp]
+  data_suffix: [srt, ass, ssa, nfo]
+  min_video_size_mb: 0
+  api_interval: 1.0
+  strm_base_url: ""
+  strm_route: /d
+  keep_suffix: true
+
+recognize:
+  # TMDB 是识别主路径：文件名只提供线索，最终身份/元数据以 TMDB 为准
+  # tmdb | moviepilot | none（none 仅用于离线测试）
+  mode: tmdb
+  tmdb_api_domain: https://api.themoviedb.org
+  tmdb_img_domain: https://image.tmdb.org
+  # v3 API Key（32 位十六进制）；若用 v4 Read Access Token，填在 bearer 项
+  tmdb_api_key: "your_tmdb_api_key"
+  tmdb_bearer_token: ""
+  tmdb_language: zh-CN
+  # true = TMDB 没有匹配结果就记为 unrecognized，不生成 strm
+  tmdb_require: true
+  # 搜索/详情结果缓存，避免重复请求；留空则只缓存到内存
+  tmdb_cache_path: ./data/tmdb_cache.json
+  tmdb_timeout: 10
+  tmdb_retries: 2
+  # 识别前替换规则（支持正则），如 Iron Man => tmdb=1726
+  words_replace: []
+  use_llm_fallback: false
+
+movie_dir_rule: "{title}-{year}-[tmdb={tmdb_id}]"
+movie_file_rule: "{title}.{year}<.{resource_pix}><.{resource_effect.replace(' ', '.')}><.{resource_type}><.{resource_team}>"
+tv_dir_rule: "{title} ({year})"
+tv_season_rule: "Season {season_num:02d}"
+tv_file_rule: "{title}.{year}.{season_episode}<.{resource_pix}><.{resource_type}><.{resource_team}>"
+
+category_file: /app/config/category.yaml
+tidy_file: /app/config/tidy.yaml

@@ -1,0 +1,4 @@
+# Core has no third-party dependencies.
+# Optional: install for live 115 share enumeration instead of a JSON file.
+p115client>=0.1.0
+qrcode>=7.4

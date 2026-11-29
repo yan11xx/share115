@@ -1,0 +1,2717 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>115share Organizer · 分享整理控制台</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --panel: #ffffff;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --primary: #4f46e5;
+    --primary-dark: #4338ca;
+    --primary-soft: #eef2ff;
+    --ok: #059669;
+    --ok-soft: #ecfdf5;
+    --warn: #d97706;
+    --warn-soft: #fffbeb;
+    --err: #dc2626;
+    --err-soft: #fef2f2;
+    --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.05);
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
+
+  /* top bar */
+  .topbar { background: var(--panel); border-bottom: 1px solid var(--border); padding: 14px 32px; display: flex; align-items: center; gap: 14px; position: sticky; top: 0; z-index: 10; }
+  .logo { width: 52px; height: 36px; object-fit: contain; }
+  .topbar h1 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+  .topbar .flow { font-size: 12px; padding: 4px 10px; border-radius: 20px; background: var(--primary-soft); color: var(--primary); font-weight: 500; }
+  .topbar .state { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #cbd5e1; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .dot.off { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }
+  .badge { font-size: 12px; padding: 4px 10px; border-radius: 20px; font-weight: 600; background: var(--err-soft); color: var(--err); }
+  .badge.on { background: var(--ok-soft); color: var(--ok); }
+  .topbar .sep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
+  .link-btn { border: 0; background: transparent; color: var(--primary); font: inherit; font-size: 12px; cursor: pointer; padding: 4px 6px; }
+  .link-btn:hover { text-decoration: underline; }
+
+  main { max-width: 1360px; margin: 0 auto; padding: 24px 32px 64px; }
+
+  /* 115 登录门禁提示 */
+  .gate-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--warn-soft); border: 1px solid #fcd34d; border-left: 4px solid var(--warn); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 18px; box-shadow: var(--shadow); }
+  .gate-banner[hidden] { display: none; }
+  .gate-banner b { color: #92400e; font-size: 13px; }
+  .gate-banner span { color: #92400e; font-size: 12px; flex: 1; min-width: 220px; }
+  .gate-banner button { background: #fff; border-color: var(--warn); color: #92400e; }
+
+  /* stats */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .stat { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); position: relative; overflow: hidden; }
+  .stat::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--primary); }
+  .stat:nth-child(2)::before { background: var(--ok); }
+  .stat:nth-child(3)::before { background: var(--warn); }
+  .stat:nth-child(4)::before { background: #0891b2; }
+  .stat:nth-child(5)::before { background: var(--err); }
+  .stat b { display: block; font-size: 26px; line-height: 1.3; font-weight: 650; }
+  .stat span { font-size: 12px; color: var(--muted); }
+
+  /* tabs */
+  .tabs { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 5px; margin-bottom: 20px; box-shadow: var(--shadow); overflow-x: auto; }
+  .tab { flex: 0 0 auto; border: 0; background: transparent; padding: 9px 18px; border-radius: 8px; color: var(--muted); font-size: 13px; font-weight: 550; cursor: pointer; transition: .15s; }
+  .tab:hover { background: var(--bg); color: var(--text); }
+  .tab.active { background: var(--primary); color: #fff; box-shadow: 0 2px 8px rgba(79,70,229,.28); }
+  .proxy-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; background: var(--bg); }
+  .proxy-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .proxy-head .proxy-name { flex: 1 1 200px; min-width: 160px; }
+  .proxy-item .row { margin-top: 10px; }
+  .proxy-item .link-btn { color: var(--muted); }
+
+  /* panels & cards */
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow); margin-bottom: 18px; }
+  .card h2 { font-size: 15px; margin: 0 0 4px; font-weight: 650; }
+  .card .sub { font-size: 12px; color: var(--muted); margin: 0 0 16px; }
+  .sec-title { font-size: 12px; font-weight: 650; color: var(--primary); margin: 22px 0 12px; padding-left: 10px; border-left: 3px solid var(--primary); letter-spacing: .03em; }
+  .sec-title:first-of-type { margin-top: 0; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 500; }
+  input, textarea, select { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); font: inherit; font-size: 13px; transition: .15s; }
+  textarea { min-height: 64px; resize: vertical; line-height: 1.5; }
+  input:focus, textarea:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); margin: 12px 0; cursor: pointer; }
+  .check input { width: auto; accent-color: var(--primary); margin: 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+  button { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 8px; padding: 8px 15px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: .15s; }
+  button:hover { border-color: #a5b4fc; color: var(--primary); background: var(--primary-soft); }
+  button.primary { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 2px 6px rgba(79,70,229,.25); }
+  button.primary:hover { background: var(--primary-dark); color: #fff; }
+  .msg { font-size: 12px; color: var(--muted); margin-left: auto; }
+  .msg.err { color: var(--err); }
+  .msg.ok { color: var(--ok); }
+  .hint { font-size: 12px; color: var(--muted); }
+  .webhook-url { display: block; word-break: break-all; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; margin: 6px 0 0; font-size: 14px; }
+  .token-line, .url-line { display: flex; align-items: stretch; gap: 8px; }
+  .token-line input, .url-line .webhook-url { flex: 1; min-width: 0; }
+  .token-line button, .url-line button { flex-shrink: 0; white-space: nowrap; }
+  .event-list { display: grid; gap: 6px; margin-top: 6px; }
+  .event-list .check { white-space: nowrap; }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .status-line { font-size: 13px; font-weight: 500; padding: 10px 12px; background: var(--bg); border-radius: 8px; margin-top: 14px; }
+  pre.log { background: #0f172a; color: #cbd5e1; border-radius: 8px; padding: 14px 16px; min-height: 100px; max-height: 300px; overflow: auto; font: 12px/1.6 "SFMono-Regular", Consolas, "Liberation Mono", monospace; white-space: pre-wrap; word-break: break-all; margin: 10px 0 0; }
+
+  /* records */
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  .toolbar select, .toolbar input { width: auto; min-width: 170px; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: #f8fafc; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #f8fafc; }
+  td.path { max-width: 340px; word-break: break-all; }
+  .tag { display: inline-block; padding: 3px 9px; border-radius: 20px; font-size: 11px; font-weight: 550; }
+  .tag.success { background: var(--ok-soft); color: var(--ok); }
+  .tag.unrecognized { background: var(--warn-soft); color: var(--warn); }
+  .tag.unqualified, .tag.failed { background: var(--err-soft); color: var(--err); }
+  .tag.tv { background: #e0f2fe; color: #0369a1; }
+  .tag.movie { background: #f3e8ff; color: #7e22ce; }
+  .tag.pack, .tag.season { background: var(--ok-soft); color: var(--ok); }
+  .tag.source { background: #f1f5f9; color: #475569; }
+  .tag.status { min-width: 52px; text-align: center; }
+  tr.ep-row td { background: #fff; }
+  tr.ep-row td:first-child { padding-left: 24px; }
+  tr.group-head td { background: #f8fafc; }
+  .gh-arrow { border: 0; background: transparent; color: var(--primary); font-size: 13px; padding: 0 5px; cursor: pointer; }
+  .gh-arrow:hover { background: transparent; color: var(--primary-dark); }
+  .gh-title { font-weight: 600; color: var(--text); }
+  .file-line .lbl { color: var(--muted); margin-right: 6px; }
+  .tmdb-cell { color: var(--ok); font-size: 12px; white-space: nowrap; }
+  td.time { white-space: nowrap; font-size: 11.5px; color: var(--muted); }
+  .file-line { line-height: 1.7; font-size: 12.5px; word-break: break-all; }
+  .file-line .orig { color: var(--muted); }
+  .file-line .new { color: var(--text); font-weight: 600; }
+  td.mini, .mini { font-size: 11.5px; color: var(--muted); }
+  td a { color: var(--primary); text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+
+  /* visual rule editors */
+  .tool-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .tool-card { display: flex; align-items: center; gap: 12px; text-align: left; padding: 13px 15px; border: 1px solid var(--border); border-radius: 10px; background: #fff; transition: .15s; }
+  .tool-card:hover, .tool-card.active { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 2px 10px rgba(79,70,229,.10); }
+  .tool-icon { width: 36px; height: 36px; border-radius: 9px; background: var(--primary-soft); color: var(--primary); display: flex; align-items: center; justify-content: center; font-size: 17px; flex: none; }
+  .tool-card strong { display: block; font-size: 13px; }
+  .tool-card small { display: block; font-size: 11px; color: var(--muted); }
+  .tpl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+  .tpl-item { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: #fff; }
+  .tpl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+  .tpl-head label { margin: 0; font-size: 12px; font-weight: 650; color: var(--text); }
+  .tpl-item textarea { min-height: 58px; font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; line-height: 1.5; }
+  .inline-preview { display: flex; align-items: flex-start; gap: 7px; margin-top: 7px; font-size: 11px; color: var(--muted); }
+  .inline-preview code { flex: 1; min-width: 0; background: var(--bg); padding: 5px 8px; border-radius: 6px; color: var(--primary-dark); word-break: break-all; }
+  .blocks-panel { margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); padding: 13px 15px; }
+  .blocks-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .blocks-head strong { font-size: 12px; }
+  .blocks-head small { color: var(--muted); font-size: 11px; }
+  .blocks-head select { width: auto; min-width: 140px; margin-left: auto; padding: 5px 8px; font-size: 12px; }
+  .block-list { display: flex; flex-wrap: wrap; gap: 7px; }
+  .block-btn { border: 1px solid var(--border); background: #fff; border-radius: 20px; padding: 5px 11px; font-size: 11.5px; }
+  .block-btn b { color: var(--primary); font-weight: 600; }
+  .wash-layout { display: grid; grid-template-columns: minmax(260px, .8fr) minmax(0, 1.4fr); gap: 18px; align-items: start; }
+  @media (max-width: 1000px) { .wash-layout { grid-template-columns: 1fr; } }
+  .mode-group { display: flex; flex-direction: column; gap: 8px; }
+  .mode-card { display: flex; align-items: center; gap: 9px; text-align: left; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+  .mode-card:hover, .mode-card.active { border-color: var(--primary); background: var(--primary-soft); }
+  .mode-card b { font-size: 12.5px; white-space: nowrap; }
+  .mode-card small { font-size: 11px; color: var(--muted); }
+  .help-dot { margin-left: auto; width: 18px; height: 18px; flex: none; border: 1px solid var(--border); border-radius: 50%; background: var(--bg); color: var(--muted); font-size: 11px; line-height: 16px; text-align: center; padding: 0; }
+  .policy-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; max-height: 300px; overflow: auto; }
+  .policy-item { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; background: #fff; cursor: pointer; }
+  .policy-item.active { border-color: var(--primary); background: var(--primary-soft); }
+  .policy-item .pname { font-size: 12.5px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .policy-item .pmeta { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .editor-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .editor-head label { margin: 0; font-size: 12px; }
+  .editor-head input, .editor-head select { width: auto; min-width: 130px; padding: 6px 9px; font-size: 12px; }
+  .priority-row { border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; background: var(--bg); margin-bottom: 8px; }
+  .priority-row-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .priority-row-head b { font-size: 12px; color: var(--primary); margin-right: auto; }
+  .cond-row { display: grid; grid-template-columns: 148px 1fr auto; gap: 8px; align-items: start; margin-top: 6px; }
+  .cond-row select, .cond-row input { padding: 5px 8px; font-size: 12px; }
+  .cond-row select { align-self: center; }
+  .cat-select { position: relative; min-width: 0; }
+  .cat-select-trigger { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); font-size: 12px; text-align: left; cursor: pointer; font-weight: 400; }
+  .cat-select-trigger:hover { border-color: #a5b4fc; }
+  .cat-select-trigger .value { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .cat-select-trigger.placeholder { color: var(--muted); }
+  .cat-select-trigger .caret { flex: none; color: var(--muted); font-size: 10px; }
+  .cat-select-menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; background: var(--panel); border: 1px solid var(--border); border-radius: 9px; box-shadow: 0 12px 30px rgba(15,23,42,.14); padding: 9px; max-height: 260px; overflow: auto; }
+  .cat-select-menu[hidden] { display: none; }
+  .cat-select-menu .menu-head { display: flex; justify-content: flex-end; margin-top: 8px; }
+  .cat-select-menu .opt-chips { gap: 5px; }
+  .cond-value { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; padding-top: 2px; }
+  .opt-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .opt-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 14px; padding: 3px 8px; font-size: 11px; background: #fff; cursor: pointer; user-select: none; }
+  .opt-chip:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-dark); }
+  .opt-chip input { width: 12px; height: 12px; margin: 0; padding: 0; accent-color: var(--primary); }
+  .exclude-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .exclude-toggle input { width: 13px; height: 13px; margin: 0; padding: 0; }
+  .mini-btn { padding: 4px 9px; font-size: 11px; border-radius: 6px; }
+  .empty-box { border: 1px dashed var(--border); border-radius: 9px; padding: 20px; text-align: center; color: var(--muted); font-size: 12px; }
+
+  /* dialog */
+  dialog { border: 0; border-radius: 14px; padding: 24px; width: min(580px, 92vw); box-shadow: 0 20px 60px rgba(15,23,42,.25); }
+  dialog::backdrop { background: rgba(15,23,42,.45); backdrop-filter: blur(2px); }
+  dialog h2 { margin: 0 0 16px; font-size: 16px; }
+  /* manual correction dialog (TMDb picker) */
+  .correct-dialog { width: min(920px, 94vw); max-height: 92vh; overflow: auto; }
+  .dlg-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .dlg-head h2 { margin: 0 0 4px; font-size: 17px; }
+  .dlg-head .sub { margin: 0; font-size: 12px; color: var(--muted); }
+  .icon-btn { border: 0; background: transparent; color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer; padding: 0 4px; }
+  .icon-btn:hover { color: var(--text); }
+  /* centered confirm dialog */
+  dialog.confirm-dialog { width: min(440px, 92vw); padding: 0; overflow: hidden; box-shadow: 0 24px 70px rgba(15,23,42,.35); }
+  .confirm-body { padding: 30px 28px 18px; text-align: center; }
+  .confirm-icon { width: 58px; height: 58px; border-radius: 50%; background: var(--err-soft); color: var(--err); display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 700; margin: 0 auto 16px; }
+  .confirm-icon.info { background: var(--primary-soft); color: var(--primary); }
+  .confirm-title { font-size: 18px; font-weight: 650; margin: 0 0 10px; color: var(--text); }
+  .confirm-msg { font-size: 13px; color: var(--muted); white-space: pre-line; line-height: 1.7; }
+  .confirm-actions { display: flex; gap: 12px; padding: 4px 28px 26px; }
+  .confirm-actions button { flex: 1; padding: 11px; }
+  .btn-danger { background: var(--err); color: #fff; border-color: var(--err); font-weight: 650; }
+  .btn-danger:hover { background: #b91c1c; border-color: #b91c1c; }
+  .source-box { margin: 16px 0; padding: 10px 12px; border-radius: 8px; background: var(--primary-soft); color: var(--primary-dark); font-size: 12px; word-break: break-all; }
+  [hidden] { display: none !important; }
+  .batch-row { display: flex; align-items: center; gap: 12px; margin: 14px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--warn-soft); font-size: 12px; }
+  .batch-row label { font-weight: 650; white-space: nowrap; }
+  .batch-row select { flex: 1; }
+  .picker { border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .picker-title { font-size: 13px; font-weight: 650; margin-bottom: 10px; }
+  .picker-title span { font-weight: 400; font-size: 11px; color: var(--muted); margin-left: 8px; }
+  .search-form { display: grid; grid-template-columns: 2fr 110px 120px auto; gap: 10px; align-items: center; }
+  .search-form button { white-space: nowrap; }
+  .hint { font-size: 12px; color: var(--muted); margin: 10px 0 2px; min-height: 16px; }
+  .hint.err { color: var(--err); }
+  .results-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; max-height: 330px; overflow: auto; padding: 2px; }
+  .tmdb-card { display: flex; gap: 10px; text-align: left; padding: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); cursor: pointer; transition: border-color .15s, box-shadow .15s, background .15s; }
+  .tmdb-card:hover { border-color: var(--primary); box-shadow: var(--shadow); }
+  .tmdb-card.picked { border-color: var(--primary); background: var(--primary-soft); }
+  .tmdb-card img, .tmdb-card .no-poster { width: 62px; height: 92px; border-radius: 6px; flex: none; object-fit: cover; }
+  .tmdb-card .no-poster { background: var(--border); color: var(--muted); font-size: 10px; display: flex; align-items: center; justify-content: center; }
+  .tmdb-card .info { min-width: 0; }
+  .tmdb-card .info strong { display: block; font-size: 13px; line-height: 1.35; }
+  .tmdb-card .info .orig { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .tmdb-card .info small { display: block; font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .tmdb-card .info .ov { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11px; color: var(--muted); margin-top: 5px; }
+  .pager { display: flex; gap: 8px; align-items: center; justify-content: center; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .correct-fields { margin-top: 16px; }
+  .result-box { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: var(--ok-soft); color: var(--ok); font-size: 12px; max-height: 200px; overflow: auto; line-height: 1.7; }
+  .result-box .err-line { color: var(--err); }
+  .events-fold { margin-top: 14px; font-size: 12px; }
+  .events-fold summary { cursor: pointer; color: var(--muted); }
+  .events-fold pre { max-height: 160px; overflow: auto; margin-top: 8px; }
+
+  /* readability pass */
+  :root { --radius: 14px; }
+  body { font-size: 16px; line-height: 1.65; }
+  .topbar { padding: 16px 32px; gap: 16px; }
+  .topbar h1 { font-size: 20px; }
+  .topbar .flow, .topbar .state, .badge, .link-btn { font-size: 13px; }
+  main { padding: 24px 32px 72px; }
+  .gate-banner b, .gate-banner span { font-size: 14px; }
+  .stat b { font-size: 30px; }
+  .stat span { font-size: 14px; }
+  .tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 6px; padding: 6px; overflow: visible; }
+  .tab { width: 100%; min-width: 0; text-align: center; white-space: nowrap; padding: 10px 6px; font-size: 15px; border-radius: 9px; }
+  .stack { display: flex; flex-direction: column; gap: 18px; }
+  .stack .card { margin-bottom: 0; }
+  .form-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .form-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .proxy-item .row { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .card { padding: 24px 26px; }
+  .card h2 { font-size: 18px; }
+  .card .sub, .hint { font-size: 14px; line-height: 1.6; }
+  .sec-title { font-size: 14px; margin: 24px 0 14px; }
+  label { font-size: 14px; }
+  input, textarea, select { padding: 10px 12px; font-size: 15px; }
+  button { padding: 9px 17px; font-size: 15px; }
+  .check { font-size: 14px; }
+  .msg, .status-line { font-size: 14px; }
+  table { font-size: 14px; }
+  th, td { padding: 12px 14px; }
+  .tag { font-size: 12px; padding: 4px 10px; }
+  .tmdb-cell, td.time, .mini, td.mini, .file-line { font-size: 13px; }
+  pre.log { font-size: 13px; }
+  .tool-card strong, .mode-card b, .policy-item .pname { font-size: 14px; }
+  .tool-card small, .mode-card small, .tmdb-card .info small, .tmdb-card .info .orig, .tmdb-card .info .ov { font-size: 12px; }
+  .blocks-head strong, .editor-head label, .priority-row-head b { font-size: 13px; }
+  .opt-chip, .exclude-toggle, .mini-btn, .policy-item .pmeta, .cat-select-trigger, .empty-box, .inline-preview { font-size: 13px; }
+  .editor-head input, .editor-head select, .cond-row input, .cond-row select { font-size: 13px; }
+  dialog { font-size: 15px; }
+  dialog h2, .dlg-head h2 { font-size: 19px; }
+  .dlg-head .sub { font-size: 14px; }
+  @media (max-width: 760px) {
+    .topbar { flex-wrap: wrap; padding: 14px 16px; }
+    .topbar .state { margin-left: 0; flex-wrap: wrap; }
+    main { padding: 16px 14px 48px; }
+    .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .form-2, .form-3, .proxy-item .row { grid-template-columns: 1fr; }
+    .card { padding: 18px 16px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <img class="logo" src="/logo.svg" alt="115share Organizer">
+  <h1>115share Organizer</h1>
+  <span class="flow">115 分享 → TMDB 识别 → 整理 → strm</span>
+  <div class="state">
+    <span class="badge" id="loginBadge">115 检测中…</span><span class="dot" id="tmdbDot"></span><span id="tmdbState">TMDB 检测中…</span>
+    <span class="sep"></span><span class="badge on" id="adminBadge">控制台</span>
+    <button class="link-btn" type="button" onclick="switchTab('logs'); window.scrollTo({top:0,behavior:'smooth'})">运行日志</button>
+    <button class="link-btn" type="button" onclick="openAccountDialog()">账号设置</button>
+    <button class="link-btn" type="button" onclick="logoutAdmin()">退出</button>
+  </div>
+</header>
+<main>
+  <div class="stats" id="stats"></div>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="account" onclick="switchTab('account')">115 账号</button>
+    <button class="tab" data-tab="share"   onclick="switchTab('share')">分享同步</button>
+    <button class="tab" data-tab="proxy"   onclick="switchTab('proxy')">网络代理</button>
+    <button class="tab" data-tab="embyproxy" onclick="switchTab('embyproxy')">Emby 反代</button>
+    <button class="tab" data-tab="tmdb"    onclick="switchTab('tmdb')">TMDB 设置</button>
+    <button class="tab" data-tab="naming"  onclick="switchTab('naming')">重命名规则</button>
+    <button class="tab" data-tab="category" onclick="switchTab('category')">智能分类规则</button>
+    <button class="tab" data-tab="tidy"    onclick="switchTab('tidy')">洗版规则</button>
+    <button class="tab" data-tab="records" onclick="switchTab('records')">同步与整理记录</button>
+    <button class="tab" data-tab="notify"  onclick="switchTab('notify')">消息通知</button>
+  </nav>
+
+  <!-- 分享同步 -->
+  <div class="panel" id="panel-share">
+    <div class="gate-banner" id="gateBanner" hidden>
+      <b>115 账号未登录 · /d 账号直连已锁定</b>
+      <span>当前 302 路由为 /d，需扫码授权才能生成 strm；改用 /s 分享直连则无需登录。预览整理不受影响。</span>
+      <button onclick="switchTab('account')">去授权</button>
+    </div>
+    <div class="stack">
+      <section class="card">
+        <h2>strm 输出设置</h2>
+        <p class="sub">分享链接与提取码统一在「执行整理」中填写；这里只配置 strm 输出与文件筛选，保存后写入数据库</p>
+        <div class="sec-title">strm 输出</div>
+        <div class="row form-3">
+          <div><label>strm 输出目录</label><input data-key="share.local_path" data-type="str" placeholder="例如 /data/strm"></div>
+          <div><label>strm 地址（本项目 302 服务，如 http://服务器IP:9120；/d 路由需先在「115 账号」页登录）</label><input data-key="share.strm_base_url" data-type="str" placeholder="http://服务器IP:9120"></div>
+          <div><label>302 路由（/s 分享直连，免登录；/d 账号直连需登录）</label><input data-key="share.strm_route" data-type="str" placeholder="/s 或 /d"></div>
+          <div><label>最小视频体积 MB</label><input data-key="share.min_video_size_mb" data-type="num"></div>
+          <div><label>视频后缀（逗号分隔）</label><input data-key="share.video_suffix" data-type="list"></div>
+          <div><label>接口间隔（秒）</label><input data-key="share.api_interval" data-type="num"></div>
+        </div>
+        <label class="check"><input type="checkbox" data-key="share.keep_suffix" data-type="bool"> 保留原文件后缀</label>
+        <div class="actions">
+          <button class="primary" onclick="saveConfig('shareMsg')">保存配置</button>
+          <span class="msg" id="shareMsg"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>执行整理</h2>
+        <p class="sub">在这里填写本次要整理的全部分享链接；预览不写文件，执行按配置生成 .strm。已生成过 strm 的链接/文件默认跳过，需要换新版本时勾选强制同步。</p>
+        <div><label>分享链接 / 分享码（每行一条）</label><textarea id="shareLinks" placeholder="https://115.com/s/xxxxx?password=yyyy&#10;abcdef123456&#10;https://115.com/s/zzzzz?password=1234" style="min-height:88px"></textarea></div>
+        <div class="row form-2" style="margin-top:12px">
+          <div><label>统一提取码（可选）</label><input id="sharePassword" type="password" placeholder="纯分享码需要提取码时填写；完整链接可用 ?password= 自带"></div>
+          <div><label>文件清单 JSON 路径（可选，留空 = 从分享链接枚举）</label><input id="jsonPath" placeholder="/app/tests/share_files.json"></div>
+        </div>
+        <label class="check" style="margin-top:10px"><input type="checkbox" id="forceSync"> 强制重新同步（忽略重复拦截，按洗版规则重跑）</label>
+        <div class="actions">
+          <button onclick="startJob(false)">预览整理（dry-run）</button>
+          <button class="primary" onclick="startJob(true)">执行并生成 strm</button>
+        </div>
+        <div class="status-line" id="jobState">尚未运行</div>
+        <pre class="log" id="jobLog">等待任务…</pre>
+        <p class="hint" style="margin-top:10px">任务在后台运行，日志实时刷新，不占用页面。每条链接的同步结果会记入「同步与整理记录」页的已同步历史。</p>
+      </section>
+    </div>
+  </div>
+
+  <!-- 115 账号 -->
+  <div class="panel active" id="panel-account">
+    <section class="card">
+      <h2>115 账号授权</h2>
+      <p class="sub">默认的 <b>/s 分享直连</b>用「分享码_提取码_文件ID」生成可播放 strm，<b>无需 115 登录、无需 pick_code</b>。只有把 302 路由改成 <b>/d 账号直连</b>时，才需要扫码登录授权或粘贴 Cookie 来推算提取码；<b>/d 未授权时执行整理、重生成、纠正后重生成会被拦截，预览不受限</b>。</p>
+      <div class="sec-title">当前状态</div>
+      <div class="status-line" id="a115State">检测中…</div>
+      <div class="actions">
+        <button onclick="check115()">检测登录状态</button>
+        <span class="msg" id="a115Msg"></span>
+      </div>
+      <div class="sec-title" style="margin-top:20px">扫码登录（推荐）</div>
+      <div class="row" style="margin-bottom:12px;max-width:360px">
+        <div>
+          <label for="a115App">扫码客户端（用什么扫码就选什么）</label>
+          <select id="a115App" onchange="update115AppHint()"><option value="">加载中…</option></select>
+        </div>
+      </div>
+      <div class="row" style="align-items:flex-start;gap:20px">
+        <div id="a115Qr" style="min-width:200px;min-height:200px;border:1px dashed var(--border);border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px">点击「获取二维码」后显示</div>
+        <div style="flex:1">
+          <button class="primary" id="a115QrBtn" onclick="get115Qrcode()">获取二维码</button>
+          <p class="hint" id="a115QrHint" style="margin-top:10px">用 115 App 扫码并在手机上确认，登录成功后 Cookie 会自动保存。二维码约 5 分钟有效。</p>
+          <div class="status-line" id="a115ScanState" style="display:none">等待扫码…</div>
+        </div>
+      </div>
+      <div class="sec-title" style="margin-top:20px">手动粘贴 Cookie（备选）</div>
+      <p class="hint">若扫码受限，可在浏览器登录 115.com 后，从开发者工具里复制完整 Cookie 粘贴到此处。</p>
+      <textarea id="a115Cookie" placeholder="UID=xxx; CID=xxx; SEID=xxx; KID=xxx" style="min-height:70px;font-family:monospace;font-size:12px"></textarea>
+      <div class="actions">
+        <button onclick="save115Cookie()">保存 Cookie</button>
+        <button onclick="check115()">保存并检测</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- 网络代理 -->
+  <div class="panel" id="panel-proxy">
+    <section class="card">
+      <h2>网络代理</h2>
+      <p class="sub">作用于 TMDB 请求与 Telegram 通知（含 Emby 入库通知）；115 换链与播放始终直连，不受这里影响。关闭即直连，不使用容器环境变量。</p>
+      <label class="check"><input type="checkbox" data-key="proxy.enabled" data-type="bool"> 启用自定义代理</label>
+      <div class="row form-3">
+        <div><label>HTTP 代理</label><input data-key="proxy.http_proxy" data-type="str" placeholder="http://代理地址:端口"></div>
+        <div><label>HTTPS 代理</label><input data-key="proxy.https_proxy" data-type="str" placeholder="http://代理地址:端口"></div>
+        <div><label>无需代理的地址（no_proxy）</label><input data-key="proxy.no_proxy" data-type="str" placeholder="localhost,127.0.0.1"></div>
+      </div>
+      <div class="actions">
+        <button class="primary" onclick="saveConfig('proxyMsg')">保存配置</button>
+        <button onclick="checkProxy()">测试代理</button>
+        <span class="msg" id="proxyMsg"></span>
+      </div>
+    </section>
+  </div>
+
+  <!-- Emby 反代 -->
+  <div class="panel" id="panel-embyproxy">
+    <section class="card">
+      <h2>Emby 多端口反代</h2>
+      <p class="sub">每个端口独立反代一个 Emby，可同时启用多条；访问反代端口等于直接访问对应 Emby，支持 WebSocket、断点续传与流式播放，不改写 PlaybackInfo。每条的 API Key 只用于该 Emby 的通知取海报，留空表示图片接口无需鉴权。<b>改配置后需重启容器生效</b>。</p>
+      <div id="embyProxyList"></div>
+      <div class="actions">
+        <button onclick="addEmbyProxy()">+ 添加反代端口</button>
+        <button class="primary" onclick="saveConfig('embyProxyMsg')">保存配置</button>
+        <button id="restartContainerBtn" onclick="restartContainer()">重启容器使配置生效</button>
+        <span class="msg" id="embyProxyMsg"></span>
+      </div>
+      <div class="status-line" id="restartState"></div>
+      <p class="hint">ipvlan 部署下容器直接持有局域网 IP，无需映射端口；每条反代的上游地址必须能从容器内访问。重启期间控制台会短暂中断（约数秒），页面会自动刷新。若容器未设置 <code>restart: unless-stopped</code> 且未挂载 docker.sock，请在宿主机执行 <code>docker restart share-organizer</code>。</p>
+    </section>
+  </div>
+
+  <!-- TMDB 设置 -->
+  <div class="panel" id="panel-tmdb">
+    <section class="card">
+      <h2>TMDB 设置</h2>
+      <p class="sub">以 TMDB API 为识别主路径，文件名只提供线索</p>
+      <div class="row">
+        <div><label>识别模式（tmdb / moviepilot / none）</label><input data-key="recognize.mode" data-type="str"></div>
+        <div><label>TMDB API 域名</label><input data-key="recognize.tmdb_api_domain" data-type="str" placeholder="https://api.themoviedb.org"></div>
+        <div><label>TMDB API Key（v3）</label><input data-key="recognize.tmdb_api_key" data-type="str" type="password"></div>
+        <div><label>Bearer Token（v4，优先）</label><input data-key="recognize.tmdb_bearer_token" data-type="str" type="password"></div>
+        <div><label>语言</label><input data-key="recognize.tmdb_language" data-type="str"></div>
+        <div><label>缓存文件</label><input data-key="recognize.tmdb_cache_path" data-type="str"></div>
+        <div><label>超时（秒）</label><input data-key="recognize.tmdb_timeout" data-type="num"></div>
+        <div><label>重试次数</label><input data-key="recognize.tmdb_retries" data-type="num"></div>
+      </div>
+      <label class="check"><input type="checkbox" data-key="recognize.tmdb_require" data-type="bool"> 严格模式：TMDB 无匹配则不生成 strm</label>
+      <div><label>识别词替换（每行一条，如 <code>Iron Man =&gt; tmdb=1726</code>）</label><textarea data-key="recognize.words_replace" data-type="list"></textarea></div>
+      <div class="actions">
+        <button class="primary" onclick="saveConfig('tmdbMsg')">保存配置</button>
+        <button onclick="checkTmdb()">测试 TMDB</button>
+        <span class="msg" id="tmdbMsg"></span>
+      </div>
+    </section>
+  </div>
+
+  <!-- 重命名规则 -->
+  <div class="panel" id="panel-naming">
+    <section class="card">
+      <h2>重命名规则</h2>
+      <p class="sub">直接配置：编辑模板 → 点击积木变量插入 → 看实时预览，不用手写语法</p>
+      <div id="naming-templates">
+        <div class="tpl-grid">
+          <div class="tpl-item">
+            <div class="tpl-head"><label>主目录模板（电影 / 剧集）</label><span class="mini">末尾自动附 tmdb id</span></div>
+            <textarea data-key="movie_dir_rule" data-type="str" onfocus="focusRule('movie_dir_rule')" oninput="previewTemplates()"></textarea>
+            <div class="inline-preview"><span>预览</span><code id="prev-movie_dir_rule"></code></div>
+          </div>
+          <div class="tpl-item">
+            <div class="tpl-head"><label>季目录模板</label><span class="mini">如 Season 01</span></div>
+            <textarea data-key="tv_season_rule" data-type="str" onfocus="focusRule('tv_season_rule')" oninput="previewTemplates()"></textarea>
+            <div class="inline-preview"><span>预览</span><code id="prev-tv_season_rule"></code></div>
+          </div>
+          <div class="tpl-item">
+            <div class="tpl-head"><label>电影文件名模板</label><span class="mini">画质标签可省略</span></div>
+            <textarea data-key="movie_file_rule" data-type="str" onfocus="focusRule('movie_file_rule')" oninput="previewTemplates()"></textarea>
+            <div class="inline-preview"><span>预览</span><code id="prev-movie_file_rule"></code></div>
+          </div>
+          <div class="tpl-item">
+            <div class="tpl-head"><label>剧集文件名模板</label><span class="mini">含季集号</span></div>
+            <textarea data-key="tv_file_rule" data-type="str" onfocus="focusRule('tv_file_rule')" oninput="previewTemplates()"></textarea>
+            <div class="inline-preview"><span>预览</span><code id="prev-tv_file_rule"></code></div>
+          </div>
+          <div class="tpl-item">
+            <div class="tpl-head"><label>剧集根目录模板</label><span class="mini">部分规则用到</span></div>
+            <textarea data-key="tv_dir_rule" data-type="str" onfocus="focusRule('tv_dir_rule')" oninput="previewTemplates()"></textarea>
+            <div class="inline-preview"><span>预览</span><code id="prev-tv_dir_rule"></code></div>
+          </div>
+        </div>
+        <div class="blocks-panel">
+          <div class="blocks-head">
+            <strong>积木变量</strong>
+            <small>点击后插入到当前模板光标处；先点一下模板可切换插入位置</small>
+            <select id="blockGroup" onchange="renderBlocks()">
+              <option value="basic">基础信息</option>
+              <option value="tv">季集</option>
+              <option value="video">画质与编码</option>
+              <option value="audio">音频</option>
+              <option value="other">发布组 / 其它</option>
+            </select>
+          </div>
+          <div class="block-list" id="blockList"></div>
+        </div>
+        <div class="actions" style="margin-top:14px">
+          <button onclick="applyNamingPreset('simple')">套用简洁预设</button>
+          <button onclick="applyNamingPreset('full')">套用完整预设</button>
+          <button class="primary" onclick="saveConfig('namingMsg')">保存配置</button>
+          <span class="msg" id="namingMsg"></span>
+        </div>
+      </div>
+
+    </section>
+  </div>
+
+  <!-- 智能分类规则 -->
+  <div class="panel" id="panel-category">
+    <section class="card">
+      <h2>智能分类规则</h2>
+      <p class="sub">按媒体类型分组，规则从上到下匹配、命中即停；条件留空的规则即为兜底。类型 / 国家地区 / 语言从下拉列表中多选，标题包含可自由填写。表单修改后自动生成 category.yaml。</p>
+      <div class="tool-grid" style="grid-template-columns:repeat(2,minmax(160px,1fr));max-width:430px">
+        <button class="tool-card active" id="catTab-movie" onclick="categoryTab('movie')"><span class="tool-icon">影</span><span><strong>电影分类</strong><small id="catCount-movie">0 条规则</small></span></button>
+        <button class="tool-card" id="catTab-tv" onclick="categoryTab('tv')"><span class="tool-icon">剧</span><span><strong>剧集分类</strong><small id="catCount-tv">0 条规则</small></span></button>
+      </div>
+      <div class="wash-layout">
+        <div>
+          <div class="sec-title" style="margin:0 0 10px">规则列表（用 ↑↓ 调整优先级）</div>
+          <div class="policy-list" id="categoryList"></div>
+          <button class="mini-btn" onclick="addCategoryRule()">+ 添加新规则</button>
+        </div>
+        <div id="categoryEditor"></div>
+      </div>
+      <details class="events-fold" style="margin-top:16px">
+        <summary>高级：直接编辑 category.yaml / 配置文件路径</summary>
+        <textarea data-key="category_yaml" data-type="str" style="min-height:220px;font-family:monospace;font-size:12px" placeholder="留空则使用分类配置文件"></textarea>
+        <div class="row" style="margin-top:12px"><div><label>分类配置文件路径（兜底）</label><input data-key="category_file" data-type="str"></div></div>
+        <div><label>SQLite 数据库路径</label><input data-key="db_path" data-type="str"></div>
+        <p class="hint">上方表单修改后会自动生成 YAML 写进这里；也可以在这里手工修改后直接保存。</p>
+      </details>
+      <div class="actions">
+        <button class="primary" onclick="saveConfig('categoryMsg')">保存配置</button>
+        <span class="msg" id="categoryMsg"></span>
+      </div>
+    </section>
+  </div>
+
+  <!-- 洗版规则 -->
+  <div class="panel" id="panel-tidy">
+    <section class="card">
+      <h2>洗版优先级</h2>
+      <p class="sub">直接配置：先选覆盖模式，再添加策略组与优先级阶梯，自动生成 tidy.yaml</p>
+      <div class="wash-layout">
+        <div>
+          <div class="sec-title" style="margin:0 0 10px">同集 / 同电影冲突模式</div>
+          <div class="mode-group">
+            <button class="mode-card" data-mode="replace" onclick="setWashMode('replace')"><b>洗版</b><small>保留优先级最高的版本</small><span class="help-dot" title="删除目标目录中同一集/同一电影的旧版本，按下方优先级规则选优">?</span></button>
+            <button class="mode-card" data-mode="coexist" onclick="setWashMode('coexist')"><b>共存</b><small>不同版本都保留</small><span class="help-dot" title="只要文件名不同，同一集的不同版本将共存，不使用优先级规则">?</span></button>
+            <button class="mode-card" data-mode="skip" onclick="setWashMode('skip')"><b>跳过</b><small>已有该集则不再生成</small><span class="help-dot" title="目标目录已有同集/同电影时，新文件直接标为已淘汰，不使用优先级规则">?</span></button>
+          </div>
+          <div class="sec-title">选优范围</div>
+          <div class="mode-group">
+            <button class="mode-card" data-scope="all" onclick="setWashScope('all')"><b>全局</b><small>同一媒体只留一个最佳版本</small></button>
+            <button class="mode-card" data-scope="group" onclick="setWashScope('group')"><b>分组</b><small>每个版本组分别选优</small></button>
+          </div>
+          <div class="sec-title">策略组</div>
+          <div class="policy-list" id="policyList"></div>
+          <button class="mini-btn" onclick="addPolicy()">+ 新增策略组</button>
+        </div>
+        <div id="policyEditor"></div>
+      </div>
+      <details class="events-fold">
+        <summary>高级：直接编辑 tidy.yaml / 配置文件路径</summary>
+        <textarea data-key="tidy_yaml" data-type="str" style="min-height:220px;font-family:monospace;font-size:12px" placeholder="留空则使用洗版配置文件"></textarea>
+        <div class="row" style="margin-top:12px"><div><label>洗版配置文件路径（兜底）</label><input data-key="tidy_file" data-type="str"></div></div>
+        <p class="hint">上方表单修改后会自动生成 YAML 写进这里；也可以在这里手工修改后直接保存。</p>
+      </details>
+      <div class="actions">
+        <button class="primary" onclick="saveConfig('tidyMsg')">保存配置</button>
+        <span class="msg" id="tidyMsg"></span>
+      </div>
+    </section>
+  </div>
+
+  <!-- 同步与整理记录 -->
+  <div class="panel" id="panel-records">
+    <div class="stack">
+    <section class="card">
+      <h2>整理记录</h2>
+      <p class="sub">原 / 新双行对照，同剧集聚为「剧集包」并可展开收起；支持批量纠正、按当前命名/分类规则批量重生成 strm（路径变化时清理旧文件）与批量删除。删除仅移除记录，不删除网盘文件和 strm</p>
+      <div class="toolbar">
+        <select id="statusFilter" onchange="loadRecords()">
+          <option value="">全部状态</option>
+          <option value="success">已整理</option>
+          <option value="unrecognized">待纠正</option>
+          <option value="unqualified">已淘汰</option>
+          <option value="failed">失败</option>
+        </select>
+        <select id="typeFilter" onchange="loadRecords()">
+          <option value="">全部类型</option>
+          <option value="tv">剧集</option>
+          <option value="movie">电影</option>
+        </select>
+        <select id="categoryFilter" onchange="loadRecords()">
+          <option value="">全部分类</option>
+        </select>
+        <input id="keyword" placeholder="搜索文件名 / TMDB ID" onkeydown="if(event.key==='Enter')loadRecords()">
+        <button onclick="loadRecords()">刷新记录</button>
+        <button id="batchBtn" onclick="openBatchCorrect()" disabled>批量纠正 (<span id="selCount">0</span>)</button>
+        <button id="batchRegenBtn" onclick="regenerateSelected()" disabled title="按当前命名/分类规则重新生成所选记录的 strm，并清理旧路径文件">批量重生成 (<span id="regenCount">0</span>)</button>
+        <button onclick="regenerateAll()" title="按当前规则重新生成全部历史记录的 strm">全部重生成</button>
+        <button id="batchDeleteBtn" onclick="deleteSelected()" disabled>批量删除 (<span id="delCount">0</span>)</button>
+        <button onclick="exportConfig()">导出配置</button>
+        <span class="msg" id="recordMsg"></span>
+      </div>
+      <div class="toolbar" style="margin-bottom:14px">
+        <input id="regenShareUrl" placeholder="原分享链接（含 ?password=），供历史记录补全分享码/提取码" style="min-width:480px">
+        <span class="hint">/s 分享直连无需填写（快照已保存）；仅在快照缺分享码/提取码或需换链接时填；不会改变记录来源</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th title="全选可见记录"><input type="checkbox" id="checkAll" onchange="toggleAll(this)"></th><th>状态</th><th>生成时间</th><th>文件（原 / 新）</th><th>类型</th><th>TMDb</th><th>分类</th><th>来源</th><th>操作</th><th>删除</th></tr></thead>
+          <tbody id="records"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>已同步的历史链接</h2>
+      <p class="sub">每次整理（含批量）按链接逐条记录；状态反映实际结果（待纠正 / 已淘汰 / 失败 / 完成）。支持一键检测全部链接；确认失效时自动删除该链接生成的 strm。删除分享链接会同步清理其生成的所有 strm。</p>
+      <div class="toolbar">
+        <button onclick="loadSyncHistory()">刷新历史</button>
+        <button class="primary" id="checkAllSyncBtn" onclick="checkAllSyncs()">一键检测</button>
+        <label class="check" style="margin:0"><input type="checkbox" id="onlyUnchecked"> 仅检测未检测</label>
+        <select id="syncCheckFilter" onchange="filterSyncHistory()">
+          <option value="">全部检测状态</option>
+          <option value="expired">已失效</option>
+          <option value="valid">有效</option>
+          <option value="need_password">需提取码</option>
+          <option value="unknown">未知</option>
+          <option value="__none">未检测</option>
+        </select>
+        <button id="deleteSyncSelectedBtn" onclick="deleteSelectedSyncs()" disabled>删除选中（清理 strm）</button>
+        <button onclick="deleteExpiredSyncs()">删除全部已失效</button>
+        <span class="msg" id="syncMsg"></span>
+      </div>
+      <div class="status-line" id="checkAllState">一键检测：尚未运行</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th title="全选可见历史"><input type="checkbox" id="checkAllSync" onchange="toggleAllSync(this)"></th><th>时间</th><th>分享链接 / 来源</th><th>文件夹</th><th>模式</th><th>状态</th><th>文件</th><th>成功</th><th>待纠正</th><th>淘汰</th><th>失败</th><th>strm</th><th>错误</th><th>检测</th><th>操作</th></tr></thead>
+          <tbody id="syncHistory"><tr><td colspan="15" style="color:var(--muted)">加载中…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+    </div>
+  </div>
+
+  <!-- 消息通知 -->
+  <div class="panel" id="panel-notify">
+    <section class="card">
+      <h2>消息通知</h2>
+      <p class="sub">启用后，执行整理完成或整理失败时会向 Telegram 机器人推送汇总消息。配置与发送测试消息均在此完成；通知与 TMDB 共用「网络代理」页的配置，开启代理后走代理，关闭则直连。</p>
+      <p class="hint" style="margin-bottom:16px">请单独申请一个 TG 机器人，不要和其它程序共用；申请后先和机器人随便说句话再配置。</p>
+      <label class="check"><input type="checkbox" data-key="notify.tg_bot_status" data-type="bool"> 启用 Telegram 机器人通知</label>
+      <div class="row form-2">
+        <div><label>机器人 token（使用 @BotFather 获取）</label><input data-key="notify.tg_bot_token" data-type="str" type="password" placeholder="123456:ABCDEFGHIJK" autocomplete="new-password"></div>
+        <div><label>用户 ID（与机器人对话后获取）</label><input data-key="notify.tg_bot_chat_id" data-type="str" placeholder="123456789"></div>
+      </div>
+      <div class="actions">
+        <button class="primary" onclick="saveConfig('notifyMsg')">保存配置</button>
+        <button onclick="testNotifyConfig()">发送测试消息</button>
+        <button onclick="resetNotifyConfig()">重置配置</button>
+        <span class="msg" id="notifyMsg"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Emby 通知</h2>
+      <p class="sub">在 Emby 的「Webhooks」插件里新增一个 Webhook，URL 填下面的地址，请求内容类型选 <code>application/json</code>，按需要勾选事件。收到的通知会推送到上面配置的 Telegram 机器人。</p>
+      <label class="check"><input type="checkbox" data-key="notify.emby_notify_status" data-type="bool"> 启用 Emby 通知</label>
+      <div class="row form-2">
+        <div>
+          <label>Webhook token（10 位字母数字，留空保存也会自动生成）</label>
+          <div class="token-line">
+            <input data-key="notify.emby_webhook_token" data-type="str" placeholder="点击生成或自定义随机字符串" oninput="updateWebhookUrl()">
+            <button type="button" onclick="generateWebhookToken()">一键生成</button>
+          </div>
+        </div>
+        <div>
+          <label>Webhook URL（复制到 Emby）</label>
+          <div class="url-line">
+            <code class="webhook-url" id="webhookUrl"></code>
+            <button type="button" onclick="copyWebhookUrl()">复制</button>
+          </div>
+        </div>
+      </div>
+      <div class="row form-2" style="margin-top:12px">
+        <div>
+          <label>推送事件（可多选）</label>
+          <div class="event-list">
+            <label class="check"><input type="checkbox" data-emby-event="play_start"> 开始播放 · playback.start</label>
+            <label class="check"><input type="checkbox" data-emby-event="play_stop"> 停止播放 · playback.stop</label>
+            <label class="check"><input type="checkbox" data-emby-event="ingest"> 媒体入库 · library.new</label>
+            <label class="check"><input type="checkbox" data-emby-event="delete"> 媒体删除 · library.deleted</label>
+            <label class="check"><input type="checkbox" data-emby-event="auth_ok"> 用户认证成功 · user.authenticated</label>
+            <label class="check"><input type="checkbox" data-emby-event="auth_fail"> 用户认证失败 · user.authenticationfailed</label>
+          </div>
+        </div>
+        <div>
+          <label>入库合并静默窗口（秒）</label>
+          <input data-key="notify.emby_ingest_window" data-type="num" type="number" min="0" max="300" value="10">
+          <p class="hint" style="margin-top:8px">同一部剧的多集入库会合并为一条通知；每来一集重新计时。填 0 表示不合并，逐条推送。</p>
+          <p class="hint" style="margin-top:10px">播放与入库通知会以「大图 + 文字」发送，海报从发出通知的那台 Emby 拉取，地址与 API Key 都在「Emby 反代」页逐条配置；取不到海报时自动回退为文字消息。</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="primary" onclick="saveConfig('embyNotifyMsg')">保存配置</button>
+        <button onclick="testEmbyWebhook()">发送测试通知</button>
+        <span class="msg" id="embyNotifyMsg"></span>
+      </div>
+      <p class="hint" style="margin-top:14px">这个地址由 token 保护，不需要控制台登录；只有启用了上面的 Telegram 机器人通知才会真正发消息。旧版 Emby 的 item.added / item.deleted 事件同样兼容。</p>
+    </section>
+  </div>
+
+  <!-- 运行日志 -->
+  <div class="panel" id="panel-logs">
+    <section class="card">
+      <h2>运行日志</h2>
+      <p class="sub">记录服务启动、配置与规则变更、整理任务、人工纠正/删除、分享检测与 strm 清理。日志写入数据目录并每日轮转保留 14 天，容器重建后仍可查看。</p>
+      <div class="toolbar">
+        <select id="logLevel" onchange="loadLogs()">
+          <option value="">全部级别</option>
+          <option value="INFO">INFO</option>
+          <option value="WARNING">WARNING</option>
+          <option value="ERROR">ERROR</option>
+        </select>
+        <input id="logKeyword" placeholder="搜索关键字" onkeydown="if(event.key==='Enter')loadLogs()">
+        <button onclick="loadLogs()">刷新日志</button>
+        <label class="check" style="margin:0"><input type="checkbox" id="logAutoRefresh" checked onchange="toggleLogPolling()"> 自动刷新（3 秒）</label>
+        <button onclick="downloadLog()">下载日志</button>
+        <span class="msg" id="logMsg"></span>
+      </div>
+      <pre class="log" id="logView" style="max-height:62vh;min-height:360px">加载中…</pre>
+    </section>
+  </div>
+</main>
+
+<dialog id="confirmDialog" class="confirm-dialog">
+  <div class="confirm-body">
+    <div class="confirm-icon" id="cfIcon">!</div>
+    <h2 class="confirm-title" id="cfTitle">确认操作</h2>
+    <div class="confirm-msg" id="cfMsg"></div>
+  </div>
+  <div class="confirm-actions">
+    <button type="button" id="cfCancel" onclick="resolveConfirm(false)">取消</button>
+    <button type="button" id="cfOk" class="btn-danger" onclick="resolveConfirm(true)">确认删除</button>
+  </div>
+</dialog>
+
+<dialog id="accountDialog" class="confirm-dialog">
+  <div class="confirm-body" style="text-align:left">
+    <h2 class="confirm-title">控制台账号设置</h2>
+    <div class="confirm-msg" style="margin-bottom:14px">修改账号或密码后，当前会话会失效，需要用新信息重新登录。</div>
+    <div class="sec-title" style="margin-top:4px">修改账号</div>
+    <div style="margin-bottom:10px"><label>当前密码</label><input id="acPwForUser" type="password" autocomplete="current-password" style="width:100%"></div>
+    <div style="margin-bottom:10px"><label>新账号</label><input id="acNewUser" autocomplete="username" style="width:100%" placeholder="不限 admin，可改成自己的账号名"></div>
+    <div class="msg" id="acUserMsg"></div>
+    <button type="button" style="width:100%;margin:8px 0 18px" onclick="submitUsername()">保存账号</button>
+    <div class="sec-title">修改密码</div>
+    <div style="margin-bottom:10px"><label>当前密码</label><input id="acPwOld" type="password" autocomplete="current-password" style="width:100%"></div>
+    <div style="margin-bottom:10px"><label>新密码（至少 8 位）</label><input id="acPwNew" type="password" autocomplete="new-password" style="width:100%"></div>
+    <div><label>确认新密码</label><input id="acPwConfirm" type="password" autocomplete="new-password" style="width:100%"></div>
+    <div class="msg" id="acPwMsg" style="margin-top:10px"></div>
+    <button type="button" style="width:100%;margin-top:8px" onclick="submitPassword()">保存密码</button>
+  </div>
+  <div class="confirm-actions">
+    <button type="button" onclick="document.getElementById('accountDialog').close()">关闭</button>
+  </div>
+</dialog>
+
+<dialog id="correctDialog" class="correct-dialog">
+  <div class="dlg-head">
+    <div>
+      <h2 id="cTitle">人工纠正 · 选择 TMDb 身份</h2>
+      <p class="sub" id="cSub">从文件名提取片名后搜索 TMDb，点选正确条目即可自动填入身份</p>
+    </div>
+    <button class="icon-btn" title="关闭" onclick="closeCorrect()">×</button>
+  </div>
+
+  <div class="source-box" id="cSource"></div>
+
+  <div class="batch-row" id="cBatchRow" hidden>
+    <label for="cBatchMode">批量模式</label>
+    <select id="cBatchMode" onchange="applyBatchMode()">
+      <option value="merge">合并为同一影视身份（统一 TMDb ID / 类型 / 季集）</option>
+      <option value="keep">保留各记录身份（仅标记已确认 + 纠正原因）</option>
+    </select>
+  </div>
+
+  <section class="picker" id="cPicker">
+    <div class="picker-title">搜索 TMDb <span>可手动修正片名 / 年份 / 类型后重新搜索</span></div>
+    <div class="search-form">
+      <input id="cQuery" placeholder="片名（可手动修正）" maxlength="200" onkeydown="if(event.key==='Enter'){event.preventDefault();searchTmdb(1)}">
+      <input id="cYear" type="number" min="1" max="9999" placeholder="年份（不限）">
+      <select id="cType">
+        <option value="">全部类型</option>
+        <option value="movie">电影</option>
+        <option value="tv">剧集</option>
+      </select>
+      <button class="primary" id="cSearchBtn" onclick="searchTmdb(1)">搜索 TMDb</button>
+    </div>
+    <div class="hint" id="cSearchMsg"></div>
+    <div class="results-grid" id="cResults"></div>
+    <div class="pager" id="cPager"></div>
+  </section>
+
+  <div class="row correct-fields">
+    <div id="cTmdbWrap"><label>TMDb ID</label><input id="cTmdb" placeholder="搜索点选或手动填写"></div>
+    <div id="cMediaWrap"><label>媒体类型</label><select id="cMediaType"><option value="movie">movie</option><option value="tv">tv</option></select></div>
+    <div id="cSeasonWrap"><label>季</label><input id="cSeason" type="number" min="0"></div>
+    <div id="cEpisodeWrap"><label>集</label><input id="cEpisode" type="number" min="0"></div>
+    <div id="cNameWrap"><label>新文件名（可选）</label><input id="cName"></div>
+    <div id="cDirWrap"><label>新目录（可选）</label><input id="cDir"></div>
+  </div>
+  <div style="margin-top:12px"><label>纠正原因</label><input id="cReason" placeholder="例如：自动识别错误，人工确认为该片"></div>
+  <div style="margin-top:12px"><label>分享链接（快照缺分享码/提取码时填写，/s 直连一般无需填）</label><input id="cShareUrl" placeholder="https://115.com/s/...?password=..."></div>
+
+  <div class="result-box" id="cResult" hidden></div>
+
+  <div class="actions">
+    <button class="primary" id="cSubmitBtn" onclick="submitCorrect()">保存纠正</button>
+    <button onclick="closeCorrect()">取消</button>
+    <span class="msg" id="cMsg"></span>
+  </div>
+
+  <details class="events-fold" id="cEventsFold">
+    <summary>查看事件流水</summary>
+    <pre class="log" id="cEvents"></pre>
+  </details>
+</dialog>
+
+<script>
+let currentConfig = {};
+let currentJobId = null;
+let pollTimer = null;
+let correctingIds = [];
+let correctionDone = false;
+let logTimer = null;
+let a115Ready = false;
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
+  if (name === 'records') { loadRecords(); loadSyncHistory(); }
+  if (name === 'logs') { loadLogs(); startLogPolling(); }
+  else stopLogPolling();
+}
+
+async function api(path, options = {}) {
+  const { skipAuthRedirect, ...fetchOptions } = options;
+  const res = await fetch(path, fetchOptions);
+  if (res.status === 401 && !skipAuthRedirect) {
+    location.replace('/login.html');
+    throw new Error('登录已过期，请重新登录');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+function msg(id, text, kind = '') {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'msg ' + kind;
+}
+
+/* ---------- centered confirm dialog ---------- */
+let _confirmResolve = null;
+function askConfirm(message, opts = {}) {
+  const dlg = document.getElementById('confirmDialog');
+  if (!dlg) return Promise.resolve(window.confirm(message));
+  const title = opts.title || '确认操作';
+  const okText = opts.okText || '确认删除';
+  const danger = opts.danger !== false;
+  const icon = document.getElementById('cfIcon');
+  document.getElementById('cfTitle').textContent = title;
+  document.getElementById('cfMsg').textContent = message;
+  document.getElementById('cfOk').textContent = okText;
+  document.getElementById('cfOk').className = danger ? 'btn-danger' : '';
+  icon.textContent = danger ? '!' : '?';
+  icon.className = 'confirm-icon' + (danger ? '' : ' info');
+  if (dlg.open) dlg.close();
+  dlg.showModal();
+  return new Promise(resolve => { _confirmResolve = resolve; });
+}
+function resolveConfirm(value) {
+  const dlg = document.getElementById('confirmDialog');
+  if (dlg && dlg.open) dlg.close();
+  const resolve = _confirmResolve;
+  _confirmResolve = null;
+  if (resolve) resolve(value);
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const dlg = document.getElementById('confirmDialog');
+  if (dlg) dlg.addEventListener('cancel', event => { event.preventDefault(); resolveConfirm(false); });
+  api('/api/auth/status').then(r => {
+    if (!r.authenticated) { location.replace('/login.html'); return; }
+    const badge = document.getElementById('adminBadge');
+    if (badge) badge.textContent = '控制台 · ' + (r.username || 'admin');
+  }).catch(() => location.replace('/login.html'));
+});
+
+/* ---------- console account ---------- */
+function rememberAdminUser(name) {
+  try { localStorage.setItem('so_last_user', name); } catch (e) { /* storage may be blocked */ }
+}
+function openAccountDialog() {
+  const dlg = document.getElementById('accountDialog');
+  ['acPwForUser', 'acNewUser', 'acPwOld', 'acPwNew', 'acPwConfirm'].forEach(
+    id => { document.getElementById(id).value = ''; }
+  );
+  msg('acUserMsg', '');
+  msg('acPwMsg', '');
+  dlg.showModal();
+}
+async function submitUsername() {
+  const newUser = document.getElementById('acNewUser').value.trim();
+  const password = document.getElementById('acPwForUser').value;
+  if (!newUser) return msg('acUserMsg', '请填写新账号', 'err');
+  try {
+    const r = await api('/api/auth/username', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({password: password, new_username: newUser}),
+      skipAuthRedirect: true
+    });
+    rememberAdminUser(r.username || newUser);
+    document.getElementById('accountDialog').close();
+    location.replace('/login.html');
+  } catch (e) { msg('acUserMsg', e.message, 'err'); }
+}
+async function submitPassword() {
+  const oldPw = document.getElementById('acPwOld').value;
+  const newPw = document.getElementById('acPwNew').value;
+  const again = document.getElementById('acPwConfirm').value;
+  if (newPw.length < 8) return msg('acPwMsg', '新密码至少 8 位', 'err');
+  if (newPw !== again) return msg('acPwMsg', '两次输入的新密码不一致', 'err');
+  try {
+    await api('/api/auth/password', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({old_password: oldPw, new_password: newPw}),
+      skipAuthRedirect: true
+    });
+    document.getElementById('accountDialog').close();
+    location.replace('/login.html');
+  } catch (e) { msg('acPwMsg', e.message, 'err'); }
+}
+async function logoutAdmin() {
+  if (!await askConfirm('确定退出控制台登录？', {title: '退出登录', okText: '退出', danger: false})) return;
+  await api('/api/auth/logout', {method: 'POST', skipAuthRedirect: true}).catch(() => {});
+  location.replace('/login.html');
+}
+
+/* ---------- 115 账号授权 ---------- */
+let a115PollTimer = null;
+function a115SetState(text, ok) {
+  const el = document.getElementById('a115State');
+  if (el) {
+    el.textContent = text;
+    el.style.color = ok === true ? 'var(--primary)' : (ok === false ? 'var(--err)' : 'var(--muted)');
+  }
+  a115Ready = ok === true;
+  render115Gate();
+}
+// 只有 /d 账号直连才需要 115 登录；默认 /s 分享直连无需授权。
+function strmNeedsLogin() {
+  const route = ((currentConfig && currentConfig.share && currentConfig.share.strm_route) || '/s')
+    .toString().trim().replace(/^\/+|\/+$/g, '').toLowerCase();
+  return route === 'd';
+}
+function render115Gate() {
+  const needed = strmNeedsLogin();
+  const banner = document.getElementById('gateBanner');
+  if (banner) banner.hidden = !needed || a115Ready;
+  const badge = document.getElementById('loginBadge');
+  if (badge) {
+    badge.textContent = !needed ? '分享直连 · 无需登录'
+      : (a115Ready ? '115 已授权' : '115 未授权 · /d 已锁定');
+    badge.className = 'badge' + ((!needed || a115Ready) ? ' on' : '');
+  }
+}
+async function ensure115Ready() {
+  if (!strmNeedsLogin()) return true;
+  try {
+    const r = await api('/api/115/status');
+    a115SetState(r.ok ? '已授权 · 登录有效' + (r.uid ? '（UID ' + r.uid + '）' : '') : '未授权 / Cookie 无效', r.ok);
+    return !!r.ok;
+  } catch (e) {
+    a115SetState('检测失败', false);
+    return false;
+  }
+}
+async function check115() {
+  const el = document.getElementById('a115Cookie');
+  const manual = el && el.value.trim();
+  if (manual) {
+    try {
+      const r = await api('/api/115/cookie', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({cookie: manual})
+      });
+      if (!r.ok) { msg('a115Msg', r.error || '保存失败', 'err'); return; }
+    } catch (e) { msg('a115Msg', e.message, 'err'); return; }
+  }
+  try {
+    const r = await api('/api/115/status');
+    if (r.ok) {
+      a115SetState('已授权 · 登录有效' + (r.uid ? '（UID ' + r.uid + '）' : ''), true);
+      msg('a115Msg', '115 登录态正常，可以生成可播放的 strm', 'ok');
+    } else {
+      a115SetState('未授权 / Cookie 无效', false);
+      msg('a115Msg', r.error || '尚未授权', 'err');
+    }
+  } catch (e) { a115SetState('检测失败', false); msg('a115Msg', e.message, 'err'); }
+}
+async function get115Qrcode() {
+  const btn = document.getElementById('a115QrBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '获取中…'; }
+  if (a115PollTimer) { clearInterval(a115PollTimer); a115PollTimer = null; }
+  try {
+    const appSel = document.getElementById('a115App');
+    const app = appSel ? appSel.value : '';
+    const r = await api('/api/115/qrcode', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({app: app})
+    });
+    if (!r.ok) throw new Error(r.error || '获取二维码失败');
+    const box = document.getElementById('a115Qr');
+    if (r.qrcode_png) {
+      box.innerHTML = '<img src="data:image/png;base64,' + r.qrcode_png + '" alt="登录二维码" style="max-width:220px;max-height:220px">';
+    } else {
+      box.innerHTML = '<div style="padding:12px;text-align:center;word-break:break-all">无法内嵌二维码，请用 115 App 打开：<br><a href="' + esc(r.qrcode_url) + '" target="_blank" rel="noopener">' + esc(r.qrcode_url) + '</a></div>';
+    }
+    const scan = document.getElementById('a115ScanState');
+    scan.style.display = 'block';
+    scan.textContent = '等待扫码…';
+    const sid = r.session_id;
+    let attempts = 0;
+    a115PollTimer = setInterval(async () => {
+      attempts++;
+      if (attempts > 120) { clearInterval(a115PollTimer); a115PollTimer = null; scan.textContent = '二维码已过期，请重新获取'; return; }
+      try {
+        const s = await api('/api/115/qrcode/status/' + encodeURIComponent(sid));
+        scan.textContent = s.message || '等待扫码…';
+        if (s.status === 2) {
+          clearInterval(a115PollTimer); a115PollTimer = null;
+          scan.textContent = '登录成功，正在保存…';
+          const c = await api('/api/115/qrcode/confirm/' + encodeURIComponent(sid), {method: 'POST'});
+          if (c.ok) {
+            a115SetState('已授权 · 登录有效', true);
+            msg('a115Msg', '扫码登录成功，Cookie 已保存', 'ok');
+            check115statusOnly();
+          } else { msg('a115Msg', c.error || '保存失败', 'err'); }
+        } else if (s.status === -1 || s.status === -2) {
+          clearInterval(a115PollTimer); a115PollTimer = null;
+        }
+      } catch (e) { /* 轮询抖动忽略 */ }
+    }, 2000);
+  } catch (e) {
+    msg('a115Msg', e.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '获取二维码'; }
+  }
+}
+async function check115statusOnly() { await ensure115Ready(); }
+function save115Cookie() {
+  const el = document.getElementById('a115Cookie');
+  if (!el || !el.value.trim()) { msg('a115Msg', '请先粘贴 Cookie', 'err'); return; }
+  check115();
+}
+function update115AppHint() {
+  const sel = document.getElementById('a115App');
+  const hint = document.getElementById('a115QrHint');
+  if (!sel || !hint) return;
+  const opt = sel.options[sel.selectedIndex];
+  const label = opt ? opt.textContent : '115 App';
+  hint.textContent = '当前客户端：' + label + '。请用对应客户端扫码并在手机上确认，登录成功后 Cookie 会自动保存；二维码约 5 分钟有效。切换客户端后请重新获取二维码。';
+}
+async function load115Apps() {
+  const sel = document.getElementById('a115App');
+  if (!sel) return;
+  let apps = [
+    {value: '115android', label: '115 App（安卓）'},
+    {value: 'alipaymini', label: '115 支付宝小程序'}
+  ];
+  let fallbackDefault = 'alipaymini';
+  try {
+    const r = await api('/api/115/apps');
+    if (Array.isArray(r.apps) && r.apps.length) apps = r.apps;
+    if (r.default) fallbackDefault = r.default;
+  } catch (e) { /* 用内置列表兜底 */ }
+  sel.innerHTML = '';
+  apps.forEach(a => {
+    const o = document.createElement('option');
+    o.value = a.value;
+    o.textContent = a.label;
+    if (a.value === fallbackDefault) o.selected = true;
+    sel.appendChild(o);
+  });
+  update115AppHint();
+}
+function init115Page() { load115Apps(); check115statusOnly(); }
+
+/* ---------- application log ---------- */
+async function loadLogs() {
+  const view = document.getElementById('logView');
+  if (!view) return;
+  const level = document.getElementById('logLevel').value;
+  const keyword = document.getElementById('logKeyword').value.trim();
+  const nearBottom = view.scrollHeight - view.scrollTop - view.clientHeight < 60;
+  try {
+    const r = await api('/api/logs?level=' + encodeURIComponent(level) +
+      '&keyword=' + encodeURIComponent(keyword) + '&limit=500');
+    view.textContent = r.items.length ? r.items.join('\n') : '暂无匹配的日志';
+    msg('logMsg', '共 ' + r.total + ' 条，显示最近 ' + r.items.length + ' 条');
+    if (nearBottom) view.scrollTop = view.scrollHeight;
+  } catch (e) { msg('logMsg', e.message, 'err'); }
+}
+function toggleLogPolling() {
+  if (document.getElementById('logAutoRefresh').checked) startLogPolling();
+  else stopLogPolling();
+}
+function startLogPolling() {
+  if (logTimer) return;
+  if (!document.getElementById('logAutoRefresh').checked) return;
+  logTimer = setInterval(loadLogs, 3000);
+}
+function stopLogPolling() {
+  if (logTimer) { clearInterval(logTimer); logTimer = null; }
+}
+function downloadLog() { window.location.href = '/api/logs/download'; }
+/* ---------- naming editor ---------- */
+const RULE_KEYS = ['movie_dir_rule', 'tv_season_rule', 'movie_file_rule', 'tv_file_rule', 'tv_dir_rule'];
+const PREVIEW_VARS = {
+  title: '不为人知的故事', year: '2026', tmdb_id: '128731', first_letter: '不',
+  season_num: 1, episode_num: 8, season_episode: 'S01E08',
+  resolution: '2160p', videoCodec: 'HEVC 10bit', videoFormat: 'Remux',
+  audioCodec: 'Atmos 7.1', audio_count: '2', effect: 'DV HDR10', releaseGroup: 'WiKi',
+  group: 'WiKi', edition: 'Remux DV HDR10', fps: '23.976fps'
+};
+const BLOCKS = {
+  basic: [['{title}', '标题'], ['{year}', '年份'], ['{tmdb_id}', 'TMDb ID'], ['{first_letter}', '首字']],
+  tv: [['{season_episode}', 'S01E08'], ['{season_num:02d}', '季（两位）'], ['{episode_num:02d}', '集（两位）']],
+  video: [['{resolution}', '分辨率'], ['{videoCodec}', '编码'], ['{videoFormat}', '来源'], ['{effect}', '特效'], ['{edition}', '版本']],
+  audio: [['{audioCodec}', '音频'], ['{audio_count}', '音轨数'], ['{fps}', '帧率']],
+  other: [['{releaseGroup}', '发布组'], ['{group}', '平台']]
+};
+const NAMING_PRESETS = {
+  simple: {
+    movie_dir_rule: '{title} ({year})',
+    tv_season_rule: 'Season {season_num:02d}',
+    movie_file_rule: '{title}.{year}<.{resolution}><.{releaseGroup}>',
+    tv_file_rule: '{title}.{year}.{season_episode}<.{resolution}><.{releaseGroup}>',
+    tv_dir_rule: '{title} ({year})'
+  },
+  full: {
+    movie_dir_rule: '{title} ({year})',
+    tv_season_rule: 'Season {season_num:02d}',
+    movie_file_rule: "{title}.{year}<.{resolution}><.{videoCodec.replace(' ', '.')}><.{videoFormat}><.{audioCodec.replace(' ', '.')}><.{effect.replace(' ', '.')}><.{releaseGroup}>",
+    tv_file_rule: "{title}.{year}.{season_episode}<.{resolution}><.{videoCodec.replace(' ', '.')}><.{videoFormat}><.{audioCodec.replace(' ', '.')}><.{effect.replace(' ', '.')}><.{releaseGroup}>",
+    tv_dir_rule: '{title} ({year})'
+  }
+};
+let focusedRule = 'movie_file_rule';
+
+function focusRule(key) { focusedRule = key; }
+function renderBlockButtons() {
+  const box = document.getElementById('blockList');
+  if (!box) return;
+  const group = (document.getElementById('blockGroup') || {}).value || 'basic';
+  box.innerHTML = (BLOCKS[group] || []).map(([expr, label]) =>
+    `<button type="button" class="block-btn" onclick="insertBlock('${expr}')" title="插入到 ${focusedRule}"><b>${expr}</b> · ${label}</button>`
+  ).join('');
+}
+function insertBlock(expr) {
+  const el = document.querySelector(`[data-key="${focusedRule}"]`);
+  if (!el) return;
+  const start = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+  const end = typeof el.selectionEnd === 'number' ? el.selectionEnd : start;
+  el.value = el.value.slice(0, start) + expr + el.value.slice(end);
+  el.focus();
+  const pos = start + expr.length;
+  if (typeof el.setSelectionRange === 'function') el.setSelectionRange(pos, pos);
+  previewTemplates();
+}
+function renderVars(text, vars) {
+  return String(text).replace(/\{([^{}]+)\}/g, (_, expr) => {
+    expr = expr.trim();
+    const pad = expr.match(/^(\w+):0(\d)d$/);
+    if (pad) return String(vars[pad[1]] ?? '').padStart(Number(pad[2]), '0');
+    const rep = expr.match(/^(\w+)\.replace\(\s*['"]\s*(.)\s*['"]\s*,\s*['"](.*?)['"]\s*\)$/);
+    if (rep) return String(vars[rep[1]] ?? '').split(rep[2]).join(rep[3]);
+    return String(vars[expr] ?? '');
+  });
+}
+function renderTpl(tpl, vars) {
+  let out = String(tpl || '').replace(/<([^<>]*)>/g, (_, inner) => renderVars(inner, vars));
+  out = renderVars(out, vars);
+  return out.replace(/\.{2,}/g, '.').replace(/^\.+/, '');
+}
+function previewTemplates() {
+  RULE_KEYS.forEach(key => {
+    const el = document.querySelector(`[data-key="${key}"]`);
+    const out = document.getElementById('prev-' + key);
+    if (el && out) out.textContent = renderTpl(el.value, PREVIEW_VARS) || '（空）';
+  });
+}
+async function applyNamingPreset(kind) {
+  const preset = NAMING_PRESETS[kind];
+  if (!preset) return;
+  if (!await askConfirm('套用预设会覆盖当前五个模板，确定继续吗？',
+      {title: '套用命名预设', okText: '确认套用', danger: false})) return;
+  Object.entries(preset).forEach(([key, val]) => {
+    const el = document.querySelector(`[data-key="${key}"]`);
+    if (el) el.value = val;
+  });
+  previewTemplates();
+}
+
+/* ---------- category editor ---------- */
+let categoryFields = [
+  ['genre_ids', '类型'], ['origin_country', '国家地区'],
+  ['original_language', '语言'], ['title', '标题包含']
+];
+let categoryOptions = {};
+function categoryOptionsFor(key) { return categoryOptions[key] || []; }
+function categoryDefaultValue(key) {
+  const opts = categoryOptionsFor(key);
+  if (opts.length) return opts[0].value;
+  if (key === 'genre_ids') return '16';
+  if (key === 'origin_country') return 'CN';
+  if (key === 'original_language') return 'zh';
+  return '';
+}
+let categoryRules = {movie: [], tv: []};
+let categoryTabType = 'movie';
+let selectedCategoryRule = 0;
+
+function categoryTab(type) {
+  categoryTabType = type;
+  selectedCategoryRule = 0;
+  document.getElementById('catTab-movie').classList.toggle('active', type === 'movie');
+  document.getElementById('catTab-tv').classList.toggle('active', type === 'tv');
+  renderCategory();
+}
+function initCategoryEditor(rules) {
+  categoryRules = {
+    movie: JSON.parse(JSON.stringify((rules && rules.movie) || [])),
+    tv: JSON.parse(JSON.stringify((rules && rules.tv) || []))
+  };
+  categoryTabType = 'movie';
+  selectedCategoryRule = 0;
+  renderCategory();
+}
+function categoryList() { return categoryRules[categoryTabType] || []; }
+function currentCategoryRule() { return categoryList()[selectedCategoryRule] || null; }
+function categorySummary(rule) {
+  const conds = Object.entries(rule.conditions || {}).filter(([, v]) => String(v || '').trim());
+  return conds.length ? conds.map(([k, v]) => k + '=' + v).join(' · ') : '无条件（兜底）';
+}
+function renderCategory() {
+  ['movie', 'tv'].forEach(type => {
+    const el = document.getElementById('catCount-' + type);
+    if (el) el.textContent = ((categoryRules[type] || []).length) + ' 条规则';
+  });
+  const list = document.getElementById('categoryList');
+  const editor = document.getElementById('categoryEditor');
+  if (!list || !editor) return;
+  const rules = categoryList();
+  if (!rules.length) {
+    list.innerHTML = '<div class="empty-box">这个媒体类型还没有规则，点下方「添加新规则」</div>';
+    editor.innerHTML = '<div class="empty-box">添加或选中一条规则后编辑匹配条件</div>';
+    return;
+  }
+  list.innerHTML = rules.map((r, i) =>
+    `<div class="policy-item ${i === selectedCategoryRule ? 'active' : ''}" onclick="selectCategoryRule(${i})">` +
+    `<span class="pname" id="catname-${i}">${escHtml(r.name || '未命名')}</span>` +
+    `<span class="pmeta">${escHtml(r.path || '')}</span>` +
+    `<button type="button" class="mini-btn" onclick="event.stopPropagation();moveCategoryRule(${i},-1)" title="上移">↑</button>` +
+    `<button type="button" class="mini-btn" onclick="event.stopPropagation();moveCategoryRule(${i},1)" title="下移">↓</button>` +
+    `<button type="button" class="mini-btn" onclick="event.stopPropagation();delCategoryRule(${i})" title="删除">✕</button></div>`
+  ).join('');
+  const r = currentCategoryRule();
+  const conds = Object.entries(r.conditions || {}).map(([key, val]) => {
+    const known = new Set(categoryFields.map(([v]) => v));
+    const fields = known.has(key) ? categoryFields : [[key, key], ...categoryFields];
+    const options = fields
+      .map(([v, l]) => `<option value="${escHtml(v)}" ${v === key ? 'selected' : ''}>${escHtml(l)}</option>`).join('');
+    const ci = Object.keys(r.conditions).indexOf(key);
+    const opts = categoryOptionsFor(key);
+    let valueCell;
+    if (opts.length) {
+      const selected = String(val || '').split(',').map(s => s.trim()).filter(Boolean);
+      const all = opts.slice();
+      selected.forEach(v => {
+        if (!all.some(o => String(o.value).toLowerCase() === v.toLowerCase())) {
+          all.push({value: v, label: v});
+        }
+      });
+      const chosen = selected.map(s => all.find(o => String(o.value).toLowerCase() === s.toLowerCase()) || {value: s, label: s});
+      valueCell = `<div class="cat-select" data-ci="${ci}">` +
+        `<button type="button" class="cat-select-trigger ${selected.length ? '' : 'placeholder'}" onclick="toggleCatSelect(event,${ci})">` +
+        `<span class="value">${selected.length ? escHtml(chosen.map(o => o.label).join('、')) : '请选择…'}</span><span class="caret">▾</span></button>` +
+        `<div class="cat-select-menu" hidden><div class="opt-chips">` +
+        all.map(o => `<label class="opt-chip"><input type="checkbox" value="${escHtml(o.value)}" ${selected.some(s => s.toLowerCase() === String(o.value).toLowerCase()) ? 'checked' : ''} onchange="toggleCatOption(${ci},this)">${escHtml(o.label)}</label>`).join('') +
+        `</div><div class="menu-head"><button type="button" class="mini-btn" onclick="closeCatSelect(event)">完成</button></div></div></div>`;
+    } else {
+      valueCell = `<input value="${escHtml(val)}" placeholder="标题关键字" oninput="setCategoryConditionValue(${ci},this.value)">`;
+    }
+    return `<div class="cond-row"><select onchange="setCategoryConditionKey(${ci},this.value)">${options}</select>` +
+      valueCell +
+      `<button type="button" class="mini-btn" onclick="delCategoryCondition(${ci})" title="删除条件">✕</button></div>`;
+  }).join('');
+  editor.innerHTML =
+    `<div class="editor-head"><label>规则名称</label><input value="${escHtml(r.name || '')}" oninput="updateCategoryField('name',this.value)">` +
+    `<label>目标目录</label><input value="${escHtml(r.path || '')}" oninput="updateCategoryField('path',this.value)"></div>` +
+    `<div class="sec-title" style="margin:16px 0 10px">匹配条件` +
+    `<button type="button" class="mini-btn" style="float:right" onclick="addCategoryCondition()">+ 添加条件</button></div>` +
+    (conds || '<div class="empty-box">没有条件：这条规则会命中所有资源（兜底），请放在列表最后</div>') +
+    `<p class="hint" id="categorySummaryLine" style="margin-top:10px">${categorySummaryLine(r)}</p>` +
+    (conds ? '<p class="hint">点开下拉框勾选，可多选；选完点「完成」或点页面其它位置收起。同一条件内多个值满足其一即可。</p>' : '');
+}
+function categorySummaryLine(r) {
+  return '当前摘要：' + escHtml(categorySummary(r)) + '。多个值之间用逗号，条件之间为「且」关系。';
+}
+function selectCategoryRule(idx) { selectedCategoryRule = idx; renderCategory(); }
+function addCategoryRule() {
+  const n = categoryList().length + 1;
+  categoryList().push({name: '新分类' + n, path: '新分类' + n, conditions: {}});
+  selectedCategoryRule = categoryList().length - 1;
+  syncCategoryYaml(); renderCategory();
+}
+async function delCategoryRule(idx) {
+  if (!await askConfirm('删除这条分类规则？')) return;
+  categoryList().splice(idx, 1);
+  selectedCategoryRule = Math.max(0, Math.min(selectedCategoryRule, categoryList().length - 1));
+  syncCategoryYaml(); renderCategory();
+}
+function moveCategoryRule(idx, delta) {
+  const list = categoryList();
+  const to = idx + delta;
+  if (to < 0 || to >= list.length) return;
+  const [item] = list.splice(idx, 1);
+  list.splice(to, 0, item);
+  selectedCategoryRule = to;
+  syncCategoryYaml(); renderCategory();
+}
+function updateCategoryField(field, value) {
+  const r = currentCategoryRule(); if (!r) return;
+  r[field] = value;
+  if (field === 'name') {
+    const label = document.getElementById('catname-' + selectedCategoryRule);
+    if (label) label.textContent = value || '未命名';
+  }
+  syncCategoryYaml();
+}
+function addCategoryCondition() {
+  const r = currentCategoryRule(); if (!r) return;
+  r.conditions = r.conditions || {};
+  const used = new Set(Object.keys(r.conditions));
+  const field = (categoryFields.find(([v]) => !used.has(v)) || categoryFields[0])[0];
+  r.conditions[field] = categoryDefaultValue(field);
+  syncCategoryYaml(); renderCategory();
+}
+function delCategoryCondition(ci) {
+  const r = currentCategoryRule(); if (!r) return;
+  const entries = Object.entries(r.conditions || {});
+  entries.splice(ci, 1);
+  r.conditions = Object.fromEntries(entries);
+  syncCategoryYaml(); renderCategory();
+}
+function setCategoryConditionKey(ci, newKey) {
+  const r = currentCategoryRule(); if (!r) return;
+  const entries = Object.entries(r.conditions || {});
+  if (!entries[ci]) return;
+  entries[ci] = [newKey, categoryDefaultValue(newKey)];
+  r.conditions = Object.fromEntries(entries);
+  syncCategoryYaml(); renderCategory();
+}
+function setCategoryConditionValue(ci, value) {
+  const r = currentCategoryRule(); if (!r) return;
+  const entries = Object.entries(r.conditions || {});
+  if (!entries[ci]) return;
+  r.conditions[entries[ci][0]] = value;
+  syncCategoryYaml();
+  refreshCategorySummary();
+}
+function closeCatSelect(event) {
+  if (event) event.stopPropagation();
+  document.querySelectorAll('.cat-select-menu').forEach(menu => { menu.hidden = true; });
+}
+function toggleCatSelect(event, ci) {
+  event.stopPropagation();
+  const box = event.currentTarget.parentElement;
+  const menu = box.querySelector('.cat-select-menu');
+  const wasOpen = !menu.hidden;
+  closeCatSelect();
+  menu.hidden = wasOpen;
+}
+function toggleCatOption(ci, input) {
+  const box = input.closest('.cat-select');
+  const values = Array.from(box.querySelectorAll('input[type=checkbox]:checked')).map(el => el.value);
+  setCategoryConditionValue(ci, values.join(','));
+  const r = currentCategoryRule();
+  const key = r ? Object.keys(r.conditions || {})[ci] : '';
+  const labels = values.map(v => {
+    const opt = categoryOptionsFor(key).find(o => String(o.value).toLowerCase() === v.toLowerCase());
+    return opt ? opt.label : v;
+  });
+  const trigger = box.querySelector('.cat-select-trigger');
+  const valueSpan = trigger && trigger.querySelector('.value');
+  if (trigger && valueSpan) {
+    valueSpan.textContent = labels.length ? labels.join('、') : '请选择…';
+    trigger.classList.toggle('placeholder', !labels.length);
+  }
+}
+document.addEventListener('click', event => {
+  if (!event.target.closest('.cat-select')) closeCatSelect();
+});
+function refreshCategorySummary() {
+  const el = document.getElementById('categorySummaryLine');
+  const r = currentCategoryRule();
+  if (el && r) el.innerHTML = categorySummaryLine(r);
+}
+function buildCategoryYaml(rules) {
+  const lines = ['# 由可视化编辑器生成，category.yaml 格式（从上到下匹配）', ''];
+  ['movie', 'tv'].forEach(type => {
+    const list = (rules && rules[type]) || [];
+    lines.push(type + ':');
+    if (!list.length) { lines.push('  {}'); lines.push(''); return; }
+    list.forEach(r => {
+      lines.push('  ' + yamlKey(r.name || '未命名') + ':');
+      lines.push('    path: ' + yamlQuote(r.path || r.name || '未命名'));
+      Object.entries(r.conditions || {}).forEach(([key, val]) => {
+        if (String(val || '').trim()) lines.push('    ' + key + ': ' + yamlQuote(val));
+      });
+    });
+    lines.push('');
+  });
+  return lines.join('\n').trim() + '\n';
+}
+function syncCategoryYaml() {
+  const yaml = buildCategoryYaml(categoryRules);
+  currentConfig.category_yaml = yaml;
+  const ta = document.querySelector('[data-key="category_yaml"]');
+  if (ta) ta.value = yaml;
+}
+
+/* ---------- washing editor ---------- */
+const WASH_FIELDS = [
+  ['resolution', '分辨率'], ['videoCodec', '视频编码'], ['videoFormat', '来源'],
+  ['effect', '特效'], ['audioCodec', '音频'], ['releaseGroup', '发布组']
+];
+const WASH_MODE_LABEL = {replace: '洗版', coexist: '共存', skip: '跳过'};
+const WASH_TYPE_LABEL = {all: '全部', movie: '电影', tv: '剧集'};
+let washPolicies = [];
+let selectedPolicy = 0;
+let washFieldOptions = {};
+function washOptions(key) { return washFieldOptions[key] || []; }
+function parseWashValue(raw) {
+  const tokens = String(raw || '').split(',').map(s => s.trim()).filter(Boolean);
+  return {
+    exclude: tokens.some(t => t.startsWith('!')),
+    values: tokens.map(t => t.replace(/^!/, '')).filter(Boolean)
+  };
+}
+function joinWashValue(values, exclude) {
+  if (!values.length) return '';
+  return values.map(v => (exclude ? '!' + v : v)).join(',');
+}
+function defaultWashValue(key) {
+  const options = washOptions(key);
+  return options.length ? options[0] : '';
+}
+function conditionValueCell(li, ci, key, raw) {
+  const options = washOptions(key);
+  if (!options.length) {
+    return `<input value="${escHtml(raw)}" placeholder="值，多个用逗号；!开头表示排除" oninput="setConditionValue(${li},${ci},this.value)">`;
+  }
+  const parsed = parseWashValue(raw);
+  const chips = options.map((o, oi) =>
+    `<label class="opt-chip"><input type="checkbox" ${parsed.values.includes(o) ? 'checked' : ''} onchange="toggleConditionValue(${li},${ci},${oi},this.checked)">${escHtml(o)}</label>`
+  ).join('');
+  return `<div class="cond-value"><div class="opt-chips">${chips}</div>` +
+    `<label class="exclude-toggle"><input type="checkbox" ${parsed.exclude ? 'checked' : ''} onchange="setConditionExclude(${li},${ci},this.checked)">排除</label></div>`;
+}
+function updateWashValue(li, ci, values, exclude) {
+  const p = currentPolicy(); if (!p) return;
+  const entries = Object.entries(p.priority_level[li] || {});
+  if (!entries[ci]) return;
+  p.priority_level[li][entries[ci][0]] = joinWashValue(values, exclude);
+  syncTidyYaml();
+}
+function toggleConditionValue(li, ci, optionIndex, checked) {
+  const p = currentPolicy(); if (!p) return;
+  const entries = Object.entries(p.priority_level[li] || {});
+  if (!entries[ci]) return;
+  const option = washOptions(entries[ci][0])[optionIndex];
+  if (!option) return;
+  const parsed = parseWashValue(entries[ci][1]);
+  const values = parsed.values.filter(v => v !== option);
+  if (checked) values.push(option);
+  updateWashValue(li, ci, values, parsed.exclude);
+}
+function setConditionExclude(li, ci, checked) {
+  const p = currentPolicy(); if (!p) return;
+  const entries = Object.entries(p.priority_level[li] || {});
+  if (!entries[ci]) return;
+  const parsed = parseWashValue(entries[ci][1]);
+  updateWashValue(li, ci, parsed.values, checked);
+}
+function escHtml(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function initWashEditor(policies) {
+  washPolicies = JSON.parse(JSON.stringify(policies || []));
+  selectedPolicy = 0;
+  renderWash();
+}
+function currentPolicy() { return washPolicies[selectedPolicy] || null; }
+function yamlQuote(value) { return '"' + String(value ?? '').replace(/"/g, '\\"') + '"'; }
+function yamlKey(name) { return /[:#]/.test(String(name)) ? yamlQuote(name) : String(name); }
+function buildTidyYaml(policies) {
+  const lines = ['# 由可视化编辑器生成，tidy.yaml 格式（从上到下匹配）', ''];
+  (policies || []).forEach(p => {
+    lines.push(yamlKey(p.name || '未命名策略') + ':');
+    lines.push('  mode: ' + yamlQuote(p.mode || 'coexist'));
+    lines.push('  scope: ' + yamlQuote(p.scope || 'all'));
+    if (p.media_type && p.media_type !== 'all') lines.push('  media_type: ' + yamlQuote(p.media_type));
+    const levels = (p.priority_level || []).filter(level => Object.keys(level).length);
+    if (levels.length) {
+      lines.push('  priority_level:');
+      levels.forEach(level => {
+        const entries = Object.entries(level).filter(([, v]) => String(v || '').trim());
+        entries.forEach(([key, val], i) => lines.push((i === 0 ? '    - ' : '      ') + key + ': ' + yamlQuote(val)));
+      });
+    }
+    lines.push('');
+  });
+  return lines.join('\n').trim() + '\n';
+}
+function syncTidyYaml() {
+  const yaml = buildTidyYaml(washPolicies);
+  currentConfig.tidy_yaml = yaml;
+  const ta = document.querySelector('[data-key="tidy_yaml"]');
+  if (ta) ta.value = yaml;
+}
+function renderWash() {
+  document.querySelectorAll('[data-mode]').forEach(el => el.classList.toggle('active', (currentPolicy() || {}).mode === el.dataset.mode));
+  document.querySelectorAll('[data-scope]').forEach(el => el.classList.toggle('active', (currentPolicy() || {}).scope === el.dataset.scope));
+  const list = document.getElementById('policyList');
+  const editor = document.getElementById('policyEditor');
+  if (!list || !editor) return;
+  if (!washPolicies.length) {
+    list.innerHTML = '<div class="empty-box">还没有策略组，点下方按钮新增</div>';
+    editor.innerHTML = '<div class="empty-box">新增或选择一个策略组后编辑优先级阶梯</div>';
+    return;
+  }
+  list.innerHTML = washPolicies.map((p, i) =>
+    `<div class="policy-item ${i === selectedPolicy ? 'active' : ''}" onclick="selectPolicy(${i})">` +
+    `<span class="pname" id="pname-${i}">${escHtml(p.name || '未命名策略')}</span>` +
+    `<span class="pmeta" id="pmeta-${i}">${escHtml(WASH_TYPE_LABEL[p.media_type] || p.media_type || '全部')} · ${escHtml(WASH_MODE_LABEL[p.mode] || p.mode || '')}</span>` +
+    `<button type="button" class="mini-btn" onclick="event.stopPropagation();delPolicy(${i})" title="删除策略组">✕</button></div>`
+  ).join('');
+  renderPolicyEditor();
+}
+function selectPolicy(idx) { selectedPolicy = idx; renderWash(); }
+function addPolicy() {
+  washPolicies.push({name: '新策略组', mode: 'replace', scope: 'all', media_type: 'all', priority_level: []});
+  selectedPolicy = washPolicies.length - 1;
+  syncTidyYaml(); renderWash();
+}
+async function delPolicy(idx) {
+  if (!await askConfirm('删除这个策略组？')) return;
+  washPolicies.splice(idx, 1);
+  selectedPolicy = Math.max(0, Math.min(selectedPolicy, washPolicies.length - 1));
+  syncTidyYaml(); renderWash();
+}
+function updatePolicyName(value) {
+  const p = currentPolicy(); if (!p) return;
+  p.name = value;
+  const label = document.getElementById('pname-' + selectedPolicy);
+  if (label) label.textContent = value || '未命名策略';
+  syncTidyYaml();
+}
+function setWashMode(mode) { const p = currentPolicy(); if (!p) return; p.mode = mode; syncTidyYaml(); renderWash(); }
+function setWashScope(scope) { const p = currentPolicy(); if (!p) return; p.scope = scope; syncTidyYaml(); renderWash(); }
+function setPolicyType(value) {
+  const p = currentPolicy(); if (!p) return;
+  p.media_type = value;
+  const meta = document.getElementById('pmeta-' + selectedPolicy);
+  if (meta) meta.textContent = (WASH_TYPE_LABEL[value] || value) + ' · ' + (WASH_MODE_LABEL[p.mode] || p.mode || '');
+  syncTidyYaml();
+}
+function renderPolicyEditor() {
+  const p = currentPolicy();
+  const box = document.getElementById('policyEditor');
+  if (!p || !box) return;
+  const levels = p.priority_level || [];
+  const rows = levels.map((level, li) => {
+    const conds = Object.entries(level).map(([key, val], ci) =>
+      `<div class="cond-row">` +
+      `<select onchange="setConditionKey(${li},${ci},this.value)">${WASH_FIELDS.map(([v, l]) => `<option value="${v}" ${v === key ? 'selected' : ''}>${l}</option>`).join('')}</select>` +
+      conditionValueCell(li, ci, key, val) +
+      `<button type="button" class="mini-btn" onclick="delCondition(${li},${ci})" title="删除条件">✕</button></div>`
+    ).join('');
+    return `<div class="priority-row"><div class="priority-row-head"><b>优先级 #${li + 1}</b>` +
+      `<button type="button" class="mini-btn" onclick="moveLevel(${li},-1)" title="上移">↑</button>` +
+      `<button type="button" class="mini-btn" onclick="moveLevel(${li},1)" title="下移">↓</button>` +
+      `<button type="button" class="mini-btn" onclick="delLevel(${li})">删除</button></div>` +
+      (conds || '<div class="hint">还没有条件，点「添加条件」</div>') +
+      `<button type="button" class="mini-btn" style="margin-top:8px" onclick="addCondition(${li})">+ 添加条件</button></div>`;
+  }).join('');
+  box.innerHTML =
+    `<div class="editor-head"><label>名称</label><input value="${escHtml(p.name || '')}" oninput="updatePolicyName(this.value)">` +
+    `<label>媒体类型</label><select onchange="setPolicyType(this.value)">` +
+    Object.entries(WASH_TYPE_LABEL).map(([v, l]) => `<option value="${v}" ${v === (p.media_type || 'all') ? 'selected' : ''}>${l}</option>`).join('') +
+    `</select></div>` +
+    `<div class="sec-title" style="margin:16px 0 10px">优先级阶梯（从上到下匹配，越靠前越高）` +
+    `<button type="button" class="mini-btn" style="float:right" onclick="addLevel()">+ 添加优先级</button></div>` +
+    (rows || '<div class="empty-box">暂无阶梯，点「添加优先级」开始</div>') +
+    `<p class="hint" style="margin-top:10px">画质、特效、来源等参数从选项里勾选，可多选；勾选「排除」表示不匹配这些值。发布组等自由字段可手动填写。同一阶梯内多个条件需同时满足。</p>`;
+}
+function addLevel() { const p = currentPolicy(); if (!p) return; p.priority_level = p.priority_level || []; p.priority_level.push({}); syncTidyYaml(); renderPolicyEditor(); }
+function delLevel(li) { const p = currentPolicy(); if (!p) return; p.priority_level.splice(li, 1); syncTidyYaml(); renderPolicyEditor(); }
+function moveLevel(li, delta) {
+  const p = currentPolicy(); if (!p) return;
+  const to = li + delta;
+  if (to < 0 || to >= p.priority_level.length) return;
+  const [item] = p.priority_level.splice(li, 1);
+  p.priority_level.splice(to, 0, item);
+  syncTidyYaml(); renderPolicyEditor();
+}
+function addCondition(li) {
+  const p = currentPolicy(); if (!p) return;
+  const level = p.priority_level[li] || {};
+  const used = new Set(Object.keys(level));
+  const key = (WASH_FIELDS.find(([v]) => !used.has(v)) || WASH_FIELDS[0])[0];
+  level[key] = defaultWashValue(key);
+  p.priority_level[li] = level;
+  syncTidyYaml(); renderPolicyEditor();
+}
+function delCondition(li, ci) {
+  const p = currentPolicy(); if (!p) return;
+  const entries = Object.entries(p.priority_level[li] || {});
+  entries.splice(ci, 1);
+  p.priority_level[li] = Object.fromEntries(entries);
+  syncTidyYaml(); renderPolicyEditor();
+}
+function setConditionKey(li, ci, newKey) {
+  const p = currentPolicy(); if (!p) return;
+  const entries = Object.entries(p.priority_level[li] || {});
+  if (!entries[ci]) return;
+  // 切换字段时旧值通常不适用于新字段，重置为该字段的默认可选项。
+  entries[ci] = [newKey, defaultWashValue(newKey)];
+  p.priority_level[li] = Object.fromEntries(entries);
+  syncTidyYaml(); renderPolicyEditor();
+}
+function setConditionValue(li, ci, value) {
+  const p = currentPolicy(); if (!p) return;
+  const entries = Object.entries(p.priority_level[li] || {});
+  if (!entries[ci]) return;
+  p.priority_level[li][entries[ci][0]] = value;
+  syncTidyYaml();
+}
+function getPath(obj, path) { return path.split('.').reduce((o, k) => (o || {})[k], obj); }
+function setPath(obj, path, value) {
+  const parts = path.split('.');
+  let node = obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (!node[parts[i]] || typeof node[parts[i]] !== 'object') node[parts[i]] = {};
+    node = node[parts[i]];
+  }
+  node[parts[parts.length - 1]] = value;
+}
+/* ---------- multiple Emby reverse proxies ---------- */
+function renderEmbyProxies() {
+  const box = document.getElementById('embyProxyList');
+  if (!box) return;
+  const items = (currentConfig.emby_proxies && currentConfig.emby_proxies.length)
+    ? currentConfig.emby_proxies
+    : [{name: '', enabled: false, port: 9121, upstream: '', api_key: ''}];
+  box.innerHTML = items.map((p, i) => `
+    <div class="proxy-item" data-proxy-index="${i}">
+      <div class="proxy-head">
+        <label class="check" style="margin:0"><input type="checkbox" data-proxy-field="enabled" ${p.enabled ? 'checked' : ''}> 启用这条</label>
+        <input class="proxy-name" data-proxy-field="name" placeholder="备注名称（可选，如 客厅 Emby）" value="${esc(p.name || '')}">
+        <button type="button" class="link-btn" onclick="removeEmbyProxy(${i})">删除</button>
+      </div>
+      <div class="row">
+        <div><label>反代监听端口</label><input data-proxy-field="port" data-type="num" placeholder="9121" value="${Number(p.port) || 9121}"></div>
+        <div><label>上游 Emby 地址（容器内可访问）</label><input data-proxy-field="upstream" placeholder="http://Emby地址:8096" value="${esc(p.upstream || '')}"></div>
+        <div><label>Emby API Key（可选，用于取海报）</label><input data-proxy-field="api_key" type="password" autocomplete="new-password" placeholder="该 Emby 的 API Key" value="${esc(p.api_key || '')}"></div>
+      </div>
+      <label class="check" style="margin-top:8px"><input type="checkbox" data-proxy-field="replace_playback" ${p.replace_playback !== false ? 'checked' : ''}> 播放换链（拦截 Emby 播放请求，把 strm 里的 115 地址换成直链后 302，避免 Emby 无法访问 strm 中的地址）</label>
+    </div>`).join('');
+}
+function collectEmbyProxies() {
+  return Array.from(document.querySelectorAll('#embyProxyList .proxy-item')).map(el => {
+    const field = key => el.querySelector('[data-proxy-field="' + key + '"]');
+    return {
+      name: (field('name').value || '').trim(),
+      enabled: !!field('enabled').checked,
+      port: Number(field('port').value || 0),
+      upstream: (field('upstream').value || '').trim(),
+      api_key: (field('api_key').value || '').trim(),
+      replace_playback: !!field('replace_playback').checked,
+    };
+  });
+}
+function addEmbyProxy() {
+  currentConfig.emby_proxies = collectEmbyProxies();
+  const used = currentConfig.emby_proxies.map(p => Number(p.port));
+  let port = 9121;
+  while (used.includes(port)) port++;
+  currentConfig.emby_proxies.push({name: '', enabled: false, port, upstream: '', api_key: '', replace_playback: true});
+  renderEmbyProxies();
+}
+function removeEmbyProxy(index) {
+  currentConfig.emby_proxies = collectEmbyProxies();
+  currentConfig.emby_proxies.splice(index, 1);
+  renderEmbyProxies();
+}
+function fillForm() {
+  document.querySelectorAll('[data-key]').forEach(el => {
+    const val = getPath(currentConfig, el.dataset.key);
+    if (el.dataset.type === 'bool') el.checked = !!val;
+    else if (val !== undefined && val !== null) el.value = Array.isArray(val) ? val.join(', ') : val;
+  });
+  renderEmbyProxies();
+  const enabledEvents = (currentConfig.notify && currentConfig.notify.emby_events) || [];
+  document.querySelectorAll('[data-emby-event]').forEach(el => {
+    el.checked = enabledEvents.includes(el.dataset.embyEvent);
+  });
+  updateWebhookUrl();
+}
+function collectConfig() {
+  const cfg = JSON.parse(JSON.stringify(currentConfig));
+  document.querySelectorAll('[data-key]').forEach(el => {
+    const type = el.dataset.type || 'str';
+    let val;
+    if (type === 'bool') val = el.checked;
+    else if (type === 'num') val = Number(el.value || 0);
+    else if (type === 'list') val = el.value.split(/[\n,]/).map(s => s.trim()).filter(Boolean);
+    else val = el.value;
+    setPath(cfg, el.dataset.key, val);
+  });
+  // 分享链接与提取码已移到「执行整理」，不再作为持久配置保存。
+  if (cfg.share) { cfg.share.code = ''; cfg.share.password = ''; }
+  cfg.emby_proxies = collectEmbyProxies();
+  cfg.emby_proxy = cfg.emby_proxies[0] || {name: '', enabled: false, port: 9121, upstream: '', api_key: '', replace_playback: true};
+  cfg.notify = cfg.notify || {};
+  cfg.notify.emby_events = Array.from(document.querySelectorAll('[data-emby-event]'))
+    .filter(el => el.checked).map(el => el.dataset.embyEvent);
+  return cfg;
+}
+async function loadConfig() {
+  try {
+    currentConfig = await api('/api/config');
+    const rules = await api('/api/rules');
+    if (!currentConfig.category_yaml) currentConfig.category_yaml = rules.category_yaml || '';
+    if (!currentConfig.tidy_yaml) currentConfig.tidy_yaml = rules.tidy_yaml || '';
+    fillForm();
+    render115Gate();
+    renderBlockButtons();
+    previewTemplates();
+    categoryFields = (rules.category_options && rules.category_options.fields) || categoryFields;
+    categoryOptions = (rules.category_options && rules.category_options.options) || {};
+    initCategoryEditor(rules.category_rules || {movie: [], tv: []});
+    washFieldOptions = rules.wash_field_options || {};
+    initWashEditor(rules.tidy_policies || []);
+  } catch (e) { msg('shareMsg', e.message, 'err'); }
+}
+async function saveConfig(msgId) {
+  try {
+    await api('/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(collectConfig())});
+    await loadConfig();
+    msg(msgId, '已保存到数据库', 'ok');
+  } catch (e) { msg(msgId, e.message, 'err'); }
+}
+async function testNotifyConfig() {
+  msg('notifyMsg', '正在发送测试消息…');
+  try {
+    const cfg = collectConfig();
+    const r = await api('/api/notify/test', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({notify: cfg.notify || {}, proxy: cfg.proxy || {}}),
+    });
+    msg('notifyMsg', r.ok ? '测试消息发送成功' : ('发送失败：' + (r.error || '未启用')), r.ok ? 'ok' : 'err');
+  } catch (e) { msg('notifyMsg', e.message, 'err'); }
+}
+async function resetNotifyConfig() {
+  if (!await askConfirm('确定清空 Telegram 机器人配置并关闭通知？', {title: '重置通知配置', okText: '确认重置'})) return;
+  try {
+    const cfg = collectConfig();
+    cfg.notify = Object.assign({}, cfg.notify, {
+      tg_bot_status: false, tg_bot_token: '', tg_bot_chat_id: ''
+    });
+    await api('/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(cfg)});
+    await loadConfig();
+    msg('notifyMsg', '通知配置已重置', 'ok');
+  } catch (e) { msg('notifyMsg', e.message, 'err'); }
+}
+function currentWebhookToken() {
+  const el = document.querySelector('[data-key="notify.emby_webhook_token"]');
+  return el ? String(el.value || '').trim() : '';
+}
+function updateWebhookUrl() {
+  const el = document.getElementById('webhookUrl');
+  if (!el) return;
+  el.textContent = location.origin + '/api/emby/webhook?token=' + encodeURIComponent(currentWebhookToken());
+}
+function generateWebhookToken() {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const buf = new Uint8Array(10);
+  let token;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
+    else for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 256);
+    token = '';
+    for (let i = 0; i < buf.length; i++) token += chars[buf[i] % chars.length];
+    if (/[A-Za-z]/.test(token) && /[0-9]/.test(token)) break;
+  }
+  const el = document.querySelector('[data-key="notify.emby_webhook_token"]');
+  if (!el) return;
+  el.value = token;
+  updateWebhookUrl();
+  msg('embyNotifyMsg', '已生成 10 位随机 token，请保存配置', 'ok');
+}
+async function copyWebhookUrl() {
+  const el = document.getElementById('webhookUrl');
+  const text = el.textContent;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      const copied = document.execCommand('copy');
+      sel.removeAllRanges();
+      if (!copied) throw new Error('copy command failed');
+    }
+    msg('embyNotifyMsg', 'Webhook URL 已复制', 'ok');
+  } catch (e) { msg('embyNotifyMsg', '复制失败，请手动选择地址', 'err'); }
+}
+async function testEmbyWebhook() {
+  const token = currentWebhookToken();
+  if (!token) { msg('embyNotifyMsg', '请先保存配置以生成 token', 'err'); return; }
+  msg('embyNotifyMsg', '正在发送测试通知…');
+  try {
+    const payload = {
+      Event: 'system.notificationtest',
+      Server: {Name: 'Emby'},
+    };
+    const r = await api('/api/emby/webhook?token=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+      skipAuthRedirect: true,
+    });
+    if (r.notified) msg('embyNotifyMsg', '测试通知已发送', 'ok');
+    else if (r.ok) msg('embyNotifyMsg', 'Webhook 已收到，但未发送：' + (r.error || '未启用或无匹配事件'), 'err');
+    else msg('embyNotifyMsg', '失败：' + (r.error || 'token 无效'), 'err');
+  } catch (e) { msg('embyNotifyMsg', e.message, 'err'); }
+}
+async function checkTmdb() {
+  msg('tmdbMsg', '正在检查 TMDB…');
+  try {
+    const r = await api('/api/tmdb/check', {method: 'POST'});
+    msg('tmdbMsg', r.ok ? ('TMDB 正常：' + (r.results || []).map(x => x.title).join('、')) : ('失败：' + r.error), r.ok ? 'ok' : 'err');
+    document.getElementById('tmdbState').textContent = r.ok ? 'TMDB 已连接' : 'TMDB 未连接';
+    document.getElementById('tmdbDot').className = 'dot ' + (r.ok ? 'on' : 'off');
+  } catch (e) {
+    msg('tmdbMsg', e.message, 'err');
+    document.getElementById('tmdbState').textContent = 'TMDB 未连接';
+    document.getElementById('tmdbDot').className = 'dot off';
+  }
+}
+async function checkProxy() {
+  msg('proxyMsg', '正在测试代理…');
+  try {
+    const r = await api('/api/proxy/check', {method: 'POST'});
+    msg('proxyMsg', r.ok ? ('代理可用：' + (r.note || r.status)) : ('代理不可用：' + r.error), r.ok ? 'ok' : 'err');
+  } catch (e) { msg('proxyMsg', e.message, 'err'); }
+}
+async function restartContainer() {
+  const ok = await askConfirm('将重启 share-organizer 容器以应用新的反代配置，期间控制台会短暂中断。确认继续？', {
+    title: '重启容器', okText: '确认重启', danger: false,
+  });
+  if (!ok) return;
+  const btn = document.getElementById('restartContainerBtn');
+  const state = document.getElementById('restartState');
+  if (btn) btn.disabled = true;
+  if (state) state.textContent = '正在提交重启请求…';
+  try {
+    const r = await api('/api/container/restart', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}',
+    });
+    msg('embyProxyMsg', r.message || '重启指令已发送', 'ok');
+    if (state) state.textContent = '容器正在重启，等待服务恢复…';
+    setTimeout(() => waitForRestart(0), 2500);
+  } catch (e) {
+    msg('embyProxyMsg', e.message, 'err');
+    if (state) state.textContent = '重启失败';
+    if (btn) btn.disabled = false;
+  }
+}
+async function waitForRestart(tries) {
+  const state = document.getElementById('restartState');
+  try {
+    const res = await fetch('/api/config', {cache: 'no-store'});
+    if (res.status === 401) { location.replace('/login.html'); return; }
+    if (res.ok) {
+      if (state) state.textContent = '服务已恢复，正在刷新页面…';
+      setTimeout(() => location.reload(), 600);
+      return;
+    }
+  } catch (e) { /* service still down */ }
+  if (tries >= 40) {
+    if (state) state.textContent = '等待超时：请在宿主机执行 docker restart share-organizer 并检查容器状态';
+    const btn = document.getElementById('restartContainerBtn');
+    if (btn) btn.disabled = false;
+    return;
+  }
+  if (state) state.textContent = '容器正在重启…（' + (tries + 1) + '/40）';
+  setTimeout(() => waitForRestart(tries + 1), 1000);
+}
+async function startJob(apply) {
+  try {
+    const linksText = document.getElementById('shareLinks').value;
+    const links = linksText.split(/[\r\n]+/).map(s => s.trim()).filter(Boolean);
+    const jsonPath = document.getElementById('jsonPath').value.trim();
+    if (!links.length && !jsonPath) {
+      msg('jobState', '请先填写分享链接或文件清单 JSON 路径', 'err');
+      return;
+    }
+    if (apply && !await ensure115Ready()) {
+      msg('jobState', '当前为 /d 账号直连且 115 未登录，已阻止生成 strm。请扫码授权，或把 302 路由改为 /s 分享直连（预览不受限）。', 'err');
+      return;
+    }
+    const body = {
+      apply: apply, json_path: jsonPath, links: links,
+      password: document.getElementById('sharePassword').value.trim(),
+      force: document.getElementById('forceSync').checked
+    };
+    const r = await api('/api/organize', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    currentJobId = r.job_id;
+    document.getElementById('jobState').textContent = (apply ? '执行中' : '预览中') + ' · ' + r.job_id;
+    document.getElementById('jobLog').textContent = '任务已启动…';
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(pollJob, 1200);
+  } catch (e) { msg('jobState', e.message, 'err'); }
+}
+async function pollJob() {
+  if (!currentJobId) return;
+  try {
+    const job = await api('/api/organize/' + currentJobId);
+    document.getElementById('jobLog').textContent = (job.log || []).join('\n');
+    const jobStateText = {running: '运行中', done: '已完成', error: '失败'};
+    document.getElementById('jobState').textContent = (jobStateText[job.status] || job.status) + ' · ' + currentJobId;
+    if (job.status === 'done' || job.status === 'error') {
+      clearInterval(pollTimer); pollTimer = null;
+      loadStats(); loadRecords(); loadSyncHistory();
+      if (job.status === 'error') msg('jobState', job.error, 'err');
+    }
+  } catch (e) { clearInterval(pollTimer); pollTimer = null; }
+}
+async function loadStats() {
+  try {
+    const s = await api('/api/stats');
+    const total = Object.values(s).reduce((a, b) => a + b, 0);
+    const items = [
+      ['总记录', total], ['成功', s.success || 0], ['待人工纠正', s.unrecognized || 0],
+      ['洗版淘汰', s.unqualified || 0], ['失败', s.failed || 0]
+    ];
+    document.getElementById('stats').innerHTML = items.map(x =>
+      `<div class="stat"><b>${x[1]}</b><span>${x[0]}</span></div>`).join('');
+  } catch (e) {}
+}
+function linkCell(url) {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url)) {
+    return `<a href="${esc(url)}" target="_blank" rel="noopener" title="${esc(url)}">${esc(url.length > 48 ? url.slice(0,48) + '…' : url)}</a>`;
+  }
+  return `<span title="${esc(url)}">${esc(url.length > 48 ? url.slice(0,48) + '…' : url)}</span>`;
+}
+let syncPollTimer = null;
+async function loadSyncHistory() {
+  try {
+    const r = await api('/api/sync/history?limit=500');
+    const tbody = document.getElementById('syncHistory');
+    tbody.innerHTML = '';
+    if (!r.items || !r.items.length) {
+      tbody.innerHTML = '<tr><td colspan="15" style="color:var(--muted)">暂无同步记录</td></tr>';
+      msg('syncMsg', '共 0 条');
+      updateSyncSelection();
+      return;
+    }
+    const syncStatus = {
+      done: ['完成', 'success'], error: ['失败', 'failed'], running: ['进行中', 'unrecognized'],
+      unrecognized: ['待纠正', 'unrecognized'], unqualified: ['已淘汰', 'unqualified'],
+      duplicate: ['重复跳过', 'unqualified'], failed: ['失败', 'failed']
+    };
+    r.items.forEach(s => {
+      const tr = document.createElement('tr');
+      tr.setAttribute('data-check', s.check_status || '__none');
+      const pair = syncStatus[s.status] || [s.status, 'source'];
+      const stat = `<span class="tag ${pair[1]}">${esc(pair[0])}</span>`;
+      const mode = s.apply ? '<span class="tag success">执行</span>' : '<span class="tag unrecognized">预览</span>';
+      tr.innerHTML =
+        `<td><input type="checkbox" class="sync-check" value="${s.id}" onchange="updateSyncSelection()"></td>` +
+        `<td>${esc(s.created_at || '')}</td>` +
+        `<td>${linkCell(s.share_url)}</td>` +
+        `<td>${esc(s.folder_name || '-')}</td>` +
+        `<td>${mode}</td><td>${stat}</td>` +
+        `<td>${s.total || 0}</td><td>${s.success || 0}</td><td>${s.unrecognized || 0}</td>` +
+        `<td>${s.unqualified || 0}</td><td>${s.failed || 0}</td><td>${s.strm_created || 0}</td>` +
+        `<td class="path">${esc(s.error || '')}</td>` +
+        `<td>${checkStatusCell(s)}<button id="checkSyncBtn${s.id}" onclick="checkSync(${s.id})" title="重新检测分享有效性">检测</button></td>` +
+        `<td><button onclick="deleteSyncHistory([${s.id}])">删除</button></td>`;
+      tbody.appendChild(tr);
+    });
+    filterSyncHistory();
+    msg('syncMsg', '共 ' + r.total + ' 条');
+  } catch (e) { msg('syncMsg', e.message, 'err'); }
+}
+function filterSyncHistory() {
+  const want = document.getElementById('syncCheckFilter').value || '';
+  const rows = Array.from(document.querySelectorAll('#syncHistory tr[data-check]'));
+  let visible = 0;
+  rows.forEach(tr => {
+    const show = !want || tr.getAttribute('data-check') === want;
+    tr.hidden = !show;
+    if (show) visible++;
+  });
+  if (want) msg('syncMsg', '显示 ' + visible + ' / ' + rows.length + ' 条');
+  updateSyncSelection();
+}
+function visibleSyncChecks() {
+  return Array.from(document.querySelectorAll('.sync-check'))
+    .filter(el => { const tr = el.closest('tr'); return tr && !tr.hidden; });
+}
+function selectedSyncIds() {
+  return visibleSyncChecks().filter(el => el.checked).map(el => Number(el.value));
+}
+function updateSyncSelection() {
+  const ids = selectedSyncIds();
+  const btn = document.getElementById('deleteSyncSelectedBtn');
+  if (btn) btn.disabled = ids.length === 0;
+  const all = document.getElementById('checkAllSync');
+  const boxes = visibleSyncChecks();
+  if (all) all.checked = boxes.length > 0 && ids.length === boxes.length;
+}
+function toggleAllSync(box) {
+  visibleSyncChecks().forEach(el => { el.checked = box.checked; });
+  updateSyncSelection();
+}
+function syncIdsByCheck(status) {
+  return Array.from(document.querySelectorAll('#syncHistory tr[data-check]'))
+    .filter(tr => tr.getAttribute('data-check') === status)
+    .map(tr => Number(tr.querySelector('.sync-check').value));
+}
+async function deleteSyncHistory(ids) {
+  ids = Array.from(new Set((ids || []).filter(n => Number.isFinite(Number(n))).map(Number)));
+  if (!ids.length) return;
+  if (!await askConfirm('确定删除选中的 ' + ids.length + ' 个分享链接？\n将同步删除这些链接生成的 strm 文件并更新关联整理记录，此操作不可恢复。',
+      {title: '删除分享链接', okText: '确认删除'})) return;
+  try {
+    const r = await api('/api/sync/history/batch-delete', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ids: ids})
+    });
+    msg('syncMsg', '已删除 ' + r.deleted + ' 个链接，清理 strm ' + r.files_removed + ' 个、空目录 ' + (r.dirs_removed || 0) + ' 个（更新 ' + r.strm_records + ' 条记录）', 'ok');
+    loadSyncHistory(); loadStats();
+  } catch (e) { msg('syncMsg', e.message, 'err'); }
+}
+function deleteSelectedSyncs() { deleteSyncHistory(selectedSyncIds()); }
+function deleteExpiredSyncs() { deleteSyncHistory(syncIdsByCheck('expired')); }
+async function checkAllSyncs() {
+  const btn = document.getElementById('checkAllSyncBtn');
+  if (btn.disabled) return;
+  btn.disabled = true; btn.textContent = '检测中…';
+  const only = document.getElementById('onlyUnchecked').checked;
+  const state = document.getElementById('checkAllState');
+  try {
+    const started = await api('/api/sync/history/check-all', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({only_unchecked: only})
+    });
+    const id = started.check_id;
+    state.textContent = '一键检测：启动中…';
+    if (syncPollTimer) clearInterval(syncPollTimer);
+    syncPollTimer = setInterval(async () => {
+      try {
+        const j = await api('/api/sync/check/' + id);
+        const label = {running: '检测中', done: '完成', error: '出错'}[j.status] || j.status;
+        state.textContent = '一键检测：' + label + ' ' + j.done + '/' + j.total +
+          '；有效 ' + j.valid + '，已失效 ' + j.expired + '，需提取码 ' + j.need_password +
+          '，未知 ' + j.unknown + '，删除 strm ' + j.deleted;
+        if (j.status !== 'running') {
+          clearInterval(syncPollTimer); syncPollTimer = null;
+          btn.disabled = false; btn.textContent = '一键检测';
+          if (j.status === 'error') {
+            msg('syncMsg', '检测失败：' + j.error, 'err');
+          } else {
+            msg('syncMsg', '检测完成：已失效 ' + j.expired + ' 条，删除 strm ' + j.deleted + ' 个', 'ok');
+          }
+          loadSyncHistory(); loadStats();
+        }
+      } catch (e) {
+        clearInterval(syncPollTimer); syncPollTimer = null;
+        btn.disabled = false; btn.textContent = '一键检测';
+        msg('syncMsg', e.message, 'err');
+      }
+    }, 1200);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = '一键检测';
+    msg('syncMsg', e.message, 'err');
+  }
+}
+function checkStatusCell(s) {
+  const map = {
+    valid: ['有效', 'success'], expired: ['已失效', 'failed'],
+    need_password: ['需提取码', 'unrecognized'], unknown: ['未知', 'source']
+  };
+  if (!s.check_status) return '<span class="tag source">未检测</span> ';
+  const pair = map[s.check_status] || [s.check_status, 'source'];
+  const tip = s.check_note || s.check_at || '';
+  return `<span class="tag ${pair[1]}" title="${esc(tip)}">${esc(pair[0])}</span> `;
+}
+async function checkSync(id) {
+  const btn = document.getElementById('checkSyncBtn' + id);
+  if (btn) { btn.disabled = true; btn.textContent = '检测中…'; }
+  try {
+    const r = await api('/api/sync/history/' + id + '/check', {method: 'POST'});
+    if (!r.ok) throw new Error(r.error || '检测失败');
+    const label = {valid: '有效', expired: '已失效', need_password: '需提取码', unknown: '未知'}[r.status] || r.status;
+    msg('syncMsg', '链接检测：' + label + '；' + r.message, r.status === 'expired' ? 'err' : '');
+    loadSyncHistory();
+  } catch (e) {
+    msg('syncMsg', e.message, 'err');
+    if (btn) { btn.disabled = false; btn.textContent = '检测'; }
+  }
+}
+
+function mediaTag(rec) {
+  const mt = String(rec.media_type || '').toLowerCase();
+  if (mt === 'tv') return '<span class="tag tv">剧集</span>';
+  if (mt === 'movie') return '<span class="tag movie">电影</span>';
+  return '<span class="tag source">未知</span>';
+}
+function statusTag(rec) {
+  const s = String(rec.status || '');
+  const map = {
+    success: ['已整理', 'success'],
+    unrecognized: ['待纠正', 'unrecognized'],
+    unqualified: ['已淘汰', 'unqualified'],
+    failed: ['失败', 'failed']
+  };
+  const pair = map[s] || [s || '未知', 'source'];
+  return `<span class="tag status ${pair[1]}">${esc(pair[0])}</span>`;
+}
+function seriesTitle(rec) {
+  let s = String(rec.new_name || rec.original_name || '');
+  s = s.replace(/\.[a-z0-9]{2,4}$/i, '')
+       .replace(/[._\s-]*S\d{1,2}[._\s-]*E\d{1,4}.*$/i, '')
+       .replace(/\[[^\]]*\]|【[^】]*】/g, ' ')
+       .replace(/[._]+/g, ' ')
+       .replace(/\s+/g, ' ').trim();
+  return s || '未命名剧集';
+}
+function shortPath(p) {
+  const s = String(p || '');
+  return s.length > 64 ? s.slice(0, 62) + '…' : s;
+}
+function toggleEpisodes(el) {
+  const key = el.getAttribute('data-group');
+  const rows = Array.from(document.querySelectorAll('tr.ep-row'))
+    .filter(r => r.getAttribute('data-group') === key);
+  const willOpen = rows.length > 0 && rows[0].hidden;
+  rows.forEach(r => { r.hidden = !willOpen; });
+  document.querySelectorAll('.gh-arrow[data-group="' + key + '"]').forEach(b => {
+    b.textContent = willOpen ? '▼' : '▶';
+    b.title = willOpen ? '收起' : '展开 ' + rows.length + ' 集';
+  });
+  updateSelection();
+}
+function toggleGroup(box) {
+  const key = box.getAttribute('data-group');
+  const rows = Array.from(document.querySelectorAll('tr.ep-row'))
+    .filter(r => r.getAttribute('data-group') === key);
+  if (box.checked && rows.length && rows[0].hidden) {
+    const arrow = document.querySelector('.gh-arrow[data-group="' + key + '"]');
+    if (arrow) toggleEpisodes(arrow);
+  }
+  rows.forEach(r => {
+    const c = r.querySelector('.row-check');
+    if (c) c.checked = box.checked;
+  });
+  updateSelection();
+}
+function fileCell(rec) {
+  const detail = rec.strm_path || rec.reason || '';
+  const pathLine = detail
+    ? `<div class="file-line mini" title="${esc(detail)}">${esc(shortPath(detail))}</div>` : '';
+  return `<div class="file-line"><span class="lbl">原:</span><span class="orig">${esc(rec.original_name || '')}</span></div>` +
+         `<div class="file-line"><span class="lbl">新:</span><b class="new">${esc(rec.new_name || rec.original_name || '')}</b></div>` + pathLine;
+}
+function sourceCell(rec) {
+  const folder = rec.parent_folder || (rec.source_snapshot && rec.source_snapshot.parent_folder) || '';
+  const share = rec.share_url || (rec.source_snapshot && rec.source_snapshot.share_url) || '';
+  const tag = folder ? `<span class="tag source" title="${esc(folder)}">${esc(folder)}</span>` : '<span class="mini">-</span>';
+  const link = share
+    ? `<div class="mini"><a href="${esc(share)}" target="_blank" rel="noopener" title="${esc(share)}">分享链接 ↗</a></div>` : '';
+  return tag + link;
+}
+function fmtTime(s) {
+  if (!s) return '-';
+  return String(s).replace('T', ' ').slice(0, 19);
+}
+async function loadCategories() {
+  try {
+    const r = await api('/api/categories');
+    const sel = document.getElementById('categoryFilter');
+    const current = sel.value;
+    const common = ['国产剧', '国漫', '欧美剧', '欧美电影', '日剧', '韩剧', '动画', '综艺', '纪录片'];
+    const all = Array.from(new Set((r.items || []).concat(common))).sort();
+    sel.innerHTML = '<option value="">全部分类</option>' +
+      all.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    sel.value = current;
+  } catch (e) { /* keep default option */ }
+}
+async function loadRecords() {
+  const status = document.getElementById('statusFilter').value;
+  const type = document.getElementById('typeFilter').value;
+  const category = encodeURIComponent(document.getElementById('categoryFilter').value);
+  const keyword = encodeURIComponent(document.getElementById('keyword').value.trim());
+  try {
+    const r = await api('/api/records?status=' + status + '&type=' + type + '&category=' + category + '&keyword=' + keyword + '&limit=200');
+    const tbody = document.getElementById('records');
+    const items = r.items || [];
+    tbody.innerHTML = '';
+
+    // Group TV records sharing a TMDB id; only groups with >1 get folded.
+    const groups = new Map();
+    items.forEach(rec => {
+      if (String(rec.media_type || '').toLowerCase() === 'tv' && rec.tmdb_id) {
+        const k = String(rec.tmdb_id);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(rec);
+      }
+    });
+    const seen = new Set();
+
+    // Build one row with identical columns for both group heads and records.
+    const makeRow = (opts) => {
+      const tr = document.createElement('tr');
+      if (opts.cls) tr.className = opts.cls;
+      if (opts.group) tr.setAttribute('data-group', opts.group);
+      if (opts.hidden) tr.hidden = true;
+      tr.innerHTML =
+        `<td>${opts.check}</td>` +
+        `<td>${opts.status}</td>` +
+        `<td class="time">${esc(opts.time)}</td>` +
+        `<td>${opts.file}</td>` +
+        `<td>${opts.media}</td>` +
+        `<td>${opts.tmdb}</td>` +
+        `<td>${esc(opts.category)}</td>` +
+        `<td>${opts.source}</td>` +
+        `<td>${opts.action}</td>` +
+        `<td>${opts.del || ''}</td>`;
+      return tr;
+    };
+
+    items.forEach(rec => {
+      const key = String(rec.media_type || '').toLowerCase() === 'tv' && rec.tmdb_id
+        ? String(rec.tmdb_id) : '';
+      const group = key ? groups.get(key) : null;
+      const grouped = !!group && group.length > 1;
+
+      if (grouped && !seen.has(key)) {
+        seen.add(key);
+        const lead = group[0];
+        const season = Number(lead.season_number || 0) || 1;
+        const groupStatuses = Array.from(new Set(group.map(g => String(g.status || ''))));
+        const groupStatus = groupStatuses.includes('success')
+          ? '<span class="tag status success">剧集包</span>'
+          : `<span class="tag status ${groupStatuses[0] || 'source'}">剧集包</span>`;
+        const arrow = `<button class="gh-arrow" data-group="${esc(key)}" title="展开 ${group.length} 集" onclick="toggleEpisodes(this)">▶</button>`;
+        const gh = makeRow({
+          cls: 'group-head', group: key,
+          check: `<input type="checkbox" class="group-check" data-group="${esc(key)}" onchange="toggleGroup(this)" title="选择整组">`,
+          status: groupStatus,
+          time: fmtTime(lead.processed_at),
+          file: `${arrow}<span class="gh-title">原: 🎬 ${esc(seriesTitle(lead))} · 第 ${season} 季 · 共 ${group.length} 集</span>` +
+                `<div class="file-line"><span class="lbl">新:</span>支持整套批量纠正、重分类与自动生成 strm</div>`,
+          media: mediaTag(lead),
+          tmdb: `<span class="tmdb-cell">TMDb: <b>${esc(key)}</b></span>`,
+          category: lead.category_name || '',
+          source: '<span class="tag season">整季剧集</span>',
+          action: `<button class="gh-arrow" data-group="${esc(key)}" onclick="toggleEpisodes(this)" title="展开 ${group.length} 集">▶</button>`,
+          del: `<button onclick="deleteGroup('${esc(key)}')" title="删除该组 ${group.length} 条记录">删除整组</button>`
+        });
+        tbody.appendChild(gh);
+      }
+
+      const tr = makeRow({
+        cls: grouped ? 'ep-row' : '', group: grouped ? key : '', hidden: grouped,
+        check: `<input type="checkbox" class="row-check" value="${rec.id}" onchange="updateSelection()">`,
+        status: statusTag(rec),
+        time: fmtTime(rec.processed_at),
+        file: fileCell(rec),
+        media: mediaTag(rec),
+        tmdb: rec.tmdb_id ? `<span class="tmdb-cell">TMDb: <b>${esc(rec.tmdb_id)}</b></span>` : '<span class="mini">-</span>',
+        category: rec.category_name || '',
+        source: sourceCell(rec),
+        action: `<button onclick="openCorrect(${rec.id})">纠正</button>`,
+        del: `<button onclick="deleteRecord(${rec.id})" title="仅删除记录，不删除 strm 文件">删除</button>`
+      });
+      tbody.appendChild(tr);
+    });
+    updateSelection();
+    msg('recordMsg', '共 ' + r.total + ' 条');
+  } catch (e) { msg('recordMsg', e.message, 'err'); }
+}
+function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+let tmdbPage = 1, tmdbPages = 0;
+
+function hint(id, text, kind = '') {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'hint ' + kind;
+}
+
+// Best-effort title/year extraction from a release filename.
+// Everything is still editable in the dialog before searching.
+function extractTitleYear(name) {
+  let s = String(name || '').replace(/\.[a-z0-9]{2,4}$/i, '');
+  const re = /(?:^|[\s.\[(【])((?:19|20)\d{2})(?:[\s.\])】]|$)/;
+  const found = s.match(re);
+  const year = found ? found[1] : '';
+  if (found) s = s.replace(re, ' ');
+  s = s.replace(/\[[^\]]*\]|【[^】]*】|\([^)]*\)/g, ' ')
+       .replace(/\b(?:2160p|1080p|720p|4K|8K|HDR|DV|Dolby|Vision|BluRay|WEB-DL|WEBRip|H264|H265|x264|x265|AAC|HEVC|Atmos|REMUX|国语|中字|国配)\b/gi, ' ')
+       .replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return {title: s, year: year};
+}
+
+function visibleChecks() {
+  return Array.from(document.querySelectorAll('.row-check'))
+    .filter(el => { const tr = el.closest('tr'); return tr && !tr.hidden; });
+}
+function selectedIds() {
+  return visibleChecks().filter(el => el.checked).map(el => Number(el.value));
+}
+function updateSelection() {
+  const ids = selectedIds();
+  const count = document.getElementById('selCount');
+  const btn = document.getElementById('batchBtn');
+  if (count) count.textContent = ids.length;
+  if (btn) btn.disabled = ids.length === 0;
+  const delCount = document.getElementById('delCount');
+  const delBtn = document.getElementById('batchDeleteBtn');
+  if (delCount) delCount.textContent = ids.length;
+  if (delBtn) delBtn.disabled = ids.length === 0;
+  const regenCount = document.getElementById('regenCount');
+  const regenBtn = document.getElementById('batchRegenBtn');
+  if (regenCount) regenCount.textContent = ids.length;
+  if (regenBtn) regenBtn.disabled = ids.length === 0;
+  const all = visibleChecks();
+  const box = document.getElementById('checkAll');
+  if (box) box.checked = all.length > 0 && ids.length === all.length;
+  document.querySelectorAll('.group-check').forEach(g => {
+    const k = g.getAttribute('data-group');
+    const rows = all.filter(el => {
+      const tr = el.closest('tr');
+      return tr && tr.getAttribute('data-group') === k;
+    });
+    g.checked = rows.length > 0 && rows.every(el => el.checked);
+  });
+}
+function toggleAll(box) {
+  visibleChecks().forEach(el => { el.checked = box.checked; });
+  updateSelection();
+}
+function openBatchCorrect() {
+  const ids = selectedIds();
+  if (ids.length) openCorrectionDialog(ids);
+}
+async function openCorrect(id) { await openCorrectionDialog([id]); }
+
+async function deleteRecords(ids) {
+  ids = Array.from(new Set((ids || []).filter(n => Number.isFinite(Number(n))).map(Number)));
+  if (!ids.length) return;
+  if (!await askConfirm('确定删除选中的 ' + ids.length + ' 条整理记录？\n仅删除记录，不会删除网盘文件和 strm 文件。',
+      {title: '删除整理记录', okText: '确认删除'})) return;
+  try {
+    const r = await api('/api/records/batch-delete', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ids: ids})
+    });
+    msg('recordMsg', '已删除 ' + r.deleted + ' 条记录', 'ok');
+    loadRecords(); loadStats();
+  } catch (e) { msg('recordMsg', e.message, 'err'); }
+}
+function deleteSelected() { deleteRecords(selectedIds()); }
+function deleteRecord(id) { deleteRecords([id]); }
+
+async function regenerateRecords(body, label) {
+  if (!await ensure115Ready()) {
+    msg('recordMsg', '当前为 /d 账号直连且 115 未登录，已阻止重生成。请扫码授权，或把 302 路由改为 /s 分享直连。', 'err');
+    return;
+  }
+  if (!await askConfirm(label + '\n将按当前「重命名规则 / 智能分类规则」重新生成 strm；若目标目录变化会自动删除旧路径文件并清理空目录。',
+      {title: '批量重生成 strm', okText: '开始重生成', danger: false})) return;
+  msg('recordMsg', '正在重生成，请稍候…', '');
+  const shareInput = document.getElementById('regenShareUrl');
+  const shareUrl = shareInput ? shareInput.value.trim() : '';
+  try {
+    const r = await api('/api/records/batch-regenerate', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...body, share_url: shareUrl})
+    });
+    const extra = (r.old_removed ? '，清理旧 strm ' + r.old_removed : '') +
+                  (r.dirs_removed ? '，空目录 ' + r.dirs_removed : '');
+    msg('recordMsg', '重生成完成：成功 ' + r.success + ' 条' +
+        (r.failed ? '，失败 ' + r.failed + ' 条' : '') + extra + '。', r.failed ? 'err' : 'ok');
+    loadRecords(); loadStats();
+  } catch (e) { msg('recordMsg', e.message, 'err'); }
+}
+function regenerateSelected() {
+  const ids = selectedIds();
+  if (!ids.length) return;
+  regenerateRecords({ids: ids}, '确定重生成选中的 ' + ids.length + ' 条记录？');
+}
+function regenerateAll() {
+  regenerateRecords({all: true}, '确定重生成全部历史记录？数量较多时可能需要一些时间。');
+}
+function deleteGroup(key) {
+  const ids = Array.from(document.querySelectorAll('.row-check'))
+    .filter(el => {
+      const tr = el.closest('tr');
+      return tr && tr.getAttribute('data-group') === key;
+    })
+    .map(el => Number(el.value));
+  deleteRecords(ids);
+}
+
+function applyBatchMode() {
+  const batch = correctingIds.length > 1;
+  const keep = batch && document.getElementById('cBatchMode').value === 'keep';
+  document.getElementById('cPicker').hidden = keep;
+  ['cTmdb', 'cMediaType', 'cSeason', 'cEpisode', 'cDir'].forEach(id => {
+    document.getElementById(id).disabled = keep;
+  });
+  document.getElementById('cName').disabled = batch;
+  ['cTmdbWrap', 'cMediaWrap', 'cSeasonWrap', 'cEpisodeWrap', 'cDirWrap'].forEach(id => {
+    document.getElementById(id).style.opacity = keep ? '.5' : '';
+  });
+  document.getElementById('cNameWrap').style.opacity = batch ? '.5' : '';
+  if (keep) {
+    hint('cSearchMsg', '保留各记录身份：仅标记已确认并写入原因，不覆盖 TMDb ID / 类型 / 季集');
+  } else if (batch) {
+    hint('cSearchMsg', '合并模式：搜索点选一个 TMDb 身份，将统一应用到 ' + correctingIds.length + ' 条记录');
+  } else {
+    hint('cSearchMsg', '');
+  }
+}
+
+async function openCorrectionDialog(ids) {
+  correctingIds = ids.map(Number);
+  correctionDone = false;
+  document.getElementById('cResult').hidden = true;
+  document.getElementById('cResult').innerHTML = '';
+  const batch = correctingIds.length > 1;
+  tmdbPage = 1; tmdbPages = 0;
+  const recs = await Promise.all(correctingIds.map(async id => {
+    try { return await api('/api/records/' + id); } catch (e) { return {}; }
+  }));
+  const first = recs[0] || {};
+  const original = first.original_name || '';
+  const guess = extractTitleYear(original);
+  document.getElementById('cTitle').textContent = batch
+    ? '批量人工纠正 · ' + correctingIds.length + ' 条记录' : '人工纠正 · 选择 TMDb 身份';
+  document.getElementById('cSub').textContent = batch
+    ? '统一设置影视身份后，一次应用到全部选中记录' : '从文件名提取片名后搜索 TMDb，点选正确条目即可自动填入身份';
+  document.getElementById('cSource').textContent = batch
+    ? '操作对象：' + correctingIds.length + ' 条记录（首条：' + (original || '未知') + '）'
+    : '原始文件名：' + (original || '未提供，请手动输入片名');
+  document.getElementById('cBatchRow').hidden = !batch;
+  document.getElementById('cBatchMode').value = 'merge';
+  document.getElementById('cQuery').value = guess.title;
+  document.getElementById('cYear').value = guess.year;
+  document.getElementById('cType').value = batch ? '' : (first.media_type || '');
+  document.getElementById('cMediaType').value = first.media_type || 'movie';
+  document.getElementById('cTmdb').value = batch ? '' : (first.tmdb_id || '');
+  document.getElementById('cSeason').value = first.season_number || '';
+  document.getElementById('cEpisode').value = first.episode_number || '';
+  document.getElementById('cName').value = first.new_name || '';
+  document.getElementById('cDir').value = first.new_dir || '';
+  document.getElementById('cReason').value = '';
+  document.getElementById('cResults').innerHTML = '';
+  document.getElementById('cPager').innerHTML = '';
+  document.getElementById('cMsg').textContent = '';
+  document.getElementById('cSubmitBtn').textContent = batch
+    ? '批量纠正 ' + correctingIds.length + ' 条' : '保存纠正';
+  document.getElementById('cEventsFold').hidden = batch;
+  document.getElementById('correctDialog').showModal();
+  applyBatchMode();
+  if (!batch) {
+    document.getElementById('cEvents').textContent = '读取中…';
+    try {
+      const events = await api('/api/records/' + correctingIds[0] + '/events');
+      document.getElementById('cEvents').textContent =
+        events.map(e => e.created_at + ' ' + e.event_type + ': ' + e.message).join('\n') || '暂无事件';
+    } catch (e) {
+      document.getElementById('cEvents').textContent = '事件流水读取失败：' + e.message;
+    }
+  }
+  if (guess.title) searchTmdb(1);
+}
+
+function closeCorrect() { document.getElementById('correctDialog').close(); }
+
+async function searchTmdb(page) {
+  const q = document.getElementById('cQuery').value.trim();
+  if (!q) { hint('cSearchMsg', '请先填写片名', 'err'); return; }
+  const year = document.getElementById('cYear').value.trim();
+  const type = document.getElementById('cType').value;
+  const btn = document.getElementById('cSearchBtn');
+  btn.disabled = true; btn.textContent = '搜索中…';
+  hint('cSearchMsg', '正在搜索 TMDb…');
+  try {
+    const url = '/api/tmdb/search?q=' + encodeURIComponent(q) +
+      '&year=' + encodeURIComponent(year) + '&type=' + encodeURIComponent(type) +
+      '&page=' + encodeURIComponent(page || 1);
+    const r = await api(url);
+    const items = r.items || [];
+    tmdbPage = r.page || 1;
+    tmdbPages = r.total_pages || 0;
+    renderTmdbResults(items);
+    hint('cSearchMsg', items.length
+      ? '共 ' + (r.total_results || items.length) + ' 条结果，点击条目使用该 TMDb 身份'
+      : '未找到匹配条目，可修改片名或清空年份后重试。');
+  } catch (e) {
+    hint('cSearchMsg', '搜索失败：' + e.message, 'err');
+  } finally {
+    btn.disabled = false; btn.textContent = '搜索 TMDb';
+  }
+}
+
+function renderTmdbResults(items) {
+  const box = document.getElementById('cResults');
+  box.innerHTML = '';
+  const current = document.getElementById('cTmdb').value.trim();
+  items.forEach(item => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tmdb-card' + (String(item.id) === String(current) ? ' picked' : '');
+    const poster = item.poster_path
+      ? '<img src="/api/tmdb/image?path=' + encodeURIComponent(item.poster_path) +
+        '" alt="" loading="lazy" onerror="this.outerHTML=\'<span class=&quot;no-poster&quot;>暂无海报</span>\'">'
+      : '<span class="no-poster">暂无海报</span>';
+    const year = String(item.release_date || '').slice(0, 4) || '年份未知';
+    const orig = item.original_title && item.original_title !== item.title
+      ? '<span class="orig">' + esc(item.original_title) + '</span>' : '';
+    btn.innerHTML = poster +
+      '<span class="info"><strong>' + esc(item.title) + '</strong>' + orig +
+      '<small>' + year + ' · ' + (item.media_type === 'tv' ? '剧集' : '电影') +
+      ' · TMDb ' + item.id + '</small>' +
+      '<span class="ov">' + esc(item.overview || '暂无简介') + '</span></span>';
+    btn.onclick = () => chooseTmdb(item, btn);
+    box.appendChild(btn);
+  });
+  const pager = document.getElementById('cPager');
+  pager.innerHTML = '';
+  if (tmdbPages > 1) {
+    pager.innerHTML = '<button ' + (tmdbPage <= 1 ? 'disabled' : '') +
+      ' onclick="searchTmdb(' + (tmdbPage - 1) + ')">上一页</button><span>第 ' +
+      tmdbPage + ' / ' + tmdbPages + ' 页</span><button ' +
+      (tmdbPage >= tmdbPages ? 'disabled' : '') +
+      ' onclick="searchTmdb(' + (tmdbPage + 1) + ')">下一页</button>';
+  }
+}
+
+function chooseTmdb(item, btn) {
+  document.getElementById('cTmdb').value = item.id;
+  document.getElementById('cMediaType').value = item.media_type === 'tv' ? 'tv' : 'movie';
+  document.querySelectorAll('.tmdb-card').forEach(el => el.classList.remove('picked'));
+  btn.classList.add('picked');
+  msg('cMsg', '已选择：' + item.title + '（TMDb ' + item.id + '）', 'ok');
+}
+
+function showCorrectionResult(items, errors) {
+  const box = document.getElementById('cResult');
+  let html = '<strong>' + (items.length
+    ? '已按命名规则重新生成 ' + items.length + ' 条 strm'
+    : '纠正已保存，但未能生成新文件') + '</strong>';
+  items.slice(0, 12).forEach(x => {
+    html += '<div>✓ ' + esc(x.new_name || '') +
+      (x.strm_path ? ' → ' + esc(x.strm_path) : '') + '</div>';
+  });
+  if (items.length > 12) html += '<div>… 其余 ' + (items.length - 12) + ' 条</div>';
+  errors.forEach(x => {
+    html += '<div class="err-line">✗ #' + x.id + ' ' + esc(x.error || '') + '</div>';
+  });
+  box.innerHTML = html;
+  box.hidden = false;
+}
+
+async function submitCorrect() {
+  if (correctionDone) { closeCorrect(); return; }
+  if (!await ensure115Ready()) {
+    msg('cMsg', '当前为 /d 账号直连且 115 未登录，纠正后无法重生成。请扫码授权，或把 302 路由改为 /s 分享直连。', 'err');
+    return;
+  }
+  const batch = correctingIds.length > 1;
+  const mode = batch ? document.getElementById('cBatchMode').value : 'merge';
+  const body = {
+    tmdb_id: document.getElementById('cTmdb').value.trim(),
+    media_type: document.getElementById('cMediaType').value,
+    season_number: Number(document.getElementById('cSeason').value || 0) || null,
+    episode_number: Number(document.getElementById('cEpisode').value || 0) || null,
+    new_name: document.getElementById('cName').value.trim(),
+    new_dir: document.getElementById('cDir').value.trim(),
+    status: 'success',
+    reason: document.getElementById('cReason').value.trim() || '人工纠正'
+  };
+  const shareEl = document.getElementById('cShareUrl');
+  const regenEl = document.getElementById('regenShareUrl');
+  body.share_url = ((shareEl && shareEl.value) || (regenEl && regenEl.value) || '').trim();
+  const options = {method: 'POST', headers: {'Content-Type': 'application/json'}};
+  try {
+    let items = [], errors = [];
+    if (batch) {
+      options.body = JSON.stringify({...body, ids: correctingIds, mode: mode});
+      const result = await api('/api/records/batch-correct', options);
+      const reorg = result.reorganized || [];
+      items = reorg.filter(x => x.new_name);
+      errors = reorg.filter(x => x.error)
+        .concat((result.failed || []).map(x => ({id: x.id, error: x.error})));
+    } else {
+      options.body = JSON.stringify(body);
+      const result = await api('/api/records/' + correctingIds[0] + '/correct', options);
+      if (result.new_name) items = [result];
+    }
+    showCorrectionResult(items, errors);
+    correctionDone = true;
+    document.getElementById('cSubmitBtn').textContent = '关闭';
+    msg('cMsg', '', '');
+    loadStats(); loadRecords();
+  } catch (e) { msg('cMsg', e.message, 'err'); }
+}
+async function exportConfig() {
+  try {
+    // 从后端取最新完整配置，避免页面缓存遗漏
+    const cfg = await api('/api/config');
+    const text = JSON.stringify(cfg, null, 2);
+    const blob = new Blob([text], {type: 'application/json;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const d = new Date();
+    const stamp = d.getFullYear() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0') + '-' + String(d.getHours()).padStart(2,'0') + String(d.getMinutes()).padStart(2,'0');
+    a.href = url;
+    a.download = 'share115-config-' + stamp + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    msg('recordMsg', '配置已导出：' + a.download, 'ok');
+  } catch (e) { msg('recordMsg', '导出失败：' + e.message, 'err'); }
+}
+loadConfig(); loadStats(); loadCategories(); loadRecords(); loadSyncHistory(); checkTmdb(); init115Page();
+</script>
+</body>
+</html>

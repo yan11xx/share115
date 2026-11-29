@@ -1,0 +1,32 @@
+# mode: coexist / skip / replace / max_size / min_size / latest
+# scope: all（全局选一个）/ group（每个版本组各选一个）
+# priority_level: 从上到下，越靠前优先级越高；"!xxx" 表示排除
+# 4K 统一写作 2160p
+
+电影洗版策略:
+  mode: replace
+  scope: all
+  media_type: movie
+  priority_level:
+    - releaseGroup: "WiKi"
+      effect: "!DV"
+    - resolution: "2160p"
+      effect: "!DV"
+    - resolution: "1080p"
+
+剧集洗版策略:
+  mode: replace
+  scope: all
+  media_type: tv
+  priority_level:
+    - resolution: "2160p"
+      effect: "!DV"
+    - resolution: "1080p"
+
+电影兜底策略:
+  media_type: movie
+  mode: max_size
+
+剧集兜底策略:
+  media_type: tv
+  mode: max_size

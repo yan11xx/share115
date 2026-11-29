@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · 115share Organizer</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<style>
+  :root {
+    --bg: #f1f5f9; --panel: #fff; --border: #e2e8f0; --text: #0f172a;
+    --muted: #64748b; --primary: #4f46e5; --primary-dark: #4338ca;
+    --primary-soft: #eef2ff; --err: #dc2626; --err-soft: #fef2f2;
+    --shadow: 0 1px 2px rgba(15,23,42,.04), 0 12px 40px rgba(15,23,42,.08);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(circle at 50% 0%, #e0e7ff 0%, var(--bg) 46%); color: var(--text); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .login-card { width: 100%; max-width: 420px; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); padding: 30px 32px 26px; }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .brand img { width: 48px; height: 34px; object-fit: contain; }
+  .brand h1 { font-size: 19px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 22px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+  input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; font: inherit; background: var(--panel); outline: none; }
+  input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+  .field { margin-bottom: 14px; }
+  button { width: 100%; border: 0; border-radius: 9px; padding: 11px; font: inherit; font-weight: 600; cursor: pointer; background: var(--primary); color: #fff; }
+  button:hover { background: var(--primary-dark); }
+  button:disabled { opacity: .6; cursor: not-allowed; }
+  .msg { min-height: 20px; margin-top: 10px; font-size: 12px; color: var(--err); }
+  .footer { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted); line-height: 1.7; }
+</style>
+</head>
+<body>
+  <div class="login-card">
+    <div class="brand">
+      <img src="/logo.svg" alt="115share Organizer">
+      <h1>115share Organizer</h1>
+    </div>
+    <p class="sub">控制台已启用账号密码保护 · 请登录</p>
+    <form id="loginForm" autocomplete="on">
+      <div class="field">
+        <label for="username">用户名</label>
+        <input id="username" name="username" autocomplete="username" required placeholder="管理员账号">
+      </div>
+      <div class="field">
+        <label for="password">密码</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+      </div>
+      <button id="loginBtn" type="submit">登录控制台</button>
+      <div class="msg" id="loginMsg"></div>
+    </form>
+    <div class="footer">
+      首次启动的初始密码会打印在容器日志中（<code>docker logs share-organizer</code>）。<br>
+      本控制台保存着 115 登录态与 TMDB 凭证，登录后请在顶栏及时修改密码。
+    </div>
+  </div>
+<script>
+async function api(path, options = {}) {
+  const { skipAuthRedirect, ...fetchOptions } = options;
+  const res = await fetch(path, fetchOptions);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+function rememberAdminUser(name) {
+  try { localStorage.setItem('so_last_user', name); } catch (e) { /* storage may be blocked */ }
+}
+try {
+  const last = localStorage.getItem('so_last_user');
+  if (last) document.getElementById('username').value = last;
+} catch (e) { /* storage may be blocked */ }
+
+document.getElementById('loginForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const btn = document.getElementById('loginBtn');
+  const msg = document.getElementById('loginMsg');
+  msg.textContent = '';
+  btn.disabled = true;
+  btn.textContent = '登录中…';
+  try {
+    await api('/api/auth/login', {
+      method: 'POST',
+      skipAuthRedirect: true,
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        username: document.getElementById('username').value.trim(),
+        password: document.getElementById('password').value
+      })
+    });
+    rememberAdminUser(document.getElementById('username').value.trim());
+    location.replace('/');
+  } catch (e) {
+    msg.textContent = e.message || '登录失败';
+    btn.disabled = false;
+    btn.textContent = '登录控制台';
+  }
+});
+// Already signed in? Go straight to the console.
+api('/api/auth/status').then(r => { if (r.authenticated) location.replace('/'); }).catch(() => {});
+</script>
+</body>
+</html>

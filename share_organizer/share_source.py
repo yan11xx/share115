@@ -1,0 +1,207 @@
+"""Enumeration of files from a 115 share.
+
+Real share enumeration uses p115client's ``share_iterdir`` with ``client=None``,
+which calls the public web API without login (no QR-code scan required). A JSON
+fixture source is kept for offline tests.
+"""
+from __future__ import annotations
+
+import json
+import time
+from typing import Iterable
+
+from .config import ShareConfig
+from .models import ShareFile
+
+
+class ShareSource:
+    def __init__(self, config: ShareConfig):
+        self.config = config
+
+    def enumerate(self) -> list[ShareFile]:
+        raise NotImplementedError
+
+    def _identity(self) -> tuple[str, str]:
+        """分享码 + 提取码，供 /s 分享直连 strm 使用（无需登录 / pick_code）。"""
+        from .strm import parse_share_identity
+        return parse_share_identity(
+            self.config.code, self.config.password
+        )
+
+
+class JsonShareSource(ShareSource):
+    """Read a pre-exported JSON list of share files (offline / testing)."""
+
+    def __init__(self, config: ShareConfig, path: str):
+        super().__init__(config)
+        self.path = path
+
+    def enumerate(self) -> list[ShareFile]:
+        with open(self.path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        share_code, receive_code = self._identity()
+        files: list[ShareFile] = []
+        for item in data:
+            name = item.get("name") or ""
+            ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+            if item.get("is_dir") or not ext:
+                continue
+            suffix_group = "video" if ext in self.config.video_suffix else (
+                "image" if ext in self.config.image_suffix else (
+                    "data" if ext in self.config.data_suffix else "other"
+                )
+            )
+            if suffix_group == "other":
+                continue
+            if (item.get("size") or 0) < self.config.min_video_size_mb * 1024 * 1024:
+                continue
+            files.append(
+                ShareFile(
+                    file_id=str(item.get("fid") or item.get("file_id") or item.get("id") or ""),
+                    name=name,
+                    size=int(item.get("size") or 0),
+                    path=str(item.get("path") or "/"),
+                    pick_code=str(
+                        item.get("pick_code") or item.get("pickcode") or item.get("pc") or ""
+                    ),
+                    sha1=str(item.get("sha1") or ""),
+                    share_code=str(item.get("share_code") or share_code),
+                    receive_code=str(item.get("receive_code") or item.get("password") or receive_code),
+                )
+            )
+        return files
+
+
+class P115ShareSource(ShareSource):
+    """Enumerate a real 115 share without login via p115client share_iterdir.
+
+    ``code`` may be a full share link (``https://115.com/s/xxx?password=yyy``)
+    or a bare share code. ``password`` is used as the receive code when the
+    link has no ``password`` query parameter.
+    """
+
+    def _payload(self) -> dict[str, str]:
+        raw = (self.config.code or "").strip()
+        if not raw:
+            raise ValueError(
+                "分享链接/分享码为空：请先在“115 分享与 strm”里填写分享码或完整分享链接"
+            )
+        from p115client.util import share_extract_payload  # type: ignore
+
+        try:
+            payload = dict(share_extract_payload(raw))
+        except Exception as exc:
+            raise ValueError("无法从输入解析分享码：%s" % exc) from exc
+        if not payload.get("share_code"):
+            raise ValueError("无法从输入解析分享码：%s" % raw)
+        if not payload.get("receive_code"):
+            password = (self.config.password or "").strip()
+            if password:
+                payload["receive_code"] = password
+        return payload
+
+    def enumerate(self) -> list[ShareFile]:
+        try:
+            from p115client.tool import share_iterdir  # type: ignore
+            from p115client import P115Client  # type: ignore
+        except ImportError as exc:
+            raise RuntimeError(
+                "p115client is required for live share enumeration. "
+                "Install it with `pip install p115client` or use a JSON file."
+            ) from exc
+
+        payload = self._payload()
+        share_code = payload["share_code"]
+        receive_code = payload.get("receive_code", "")
+        # 若输入是纯码未带提取码，使用统一提取码配置，保证 /s 三段齐全
+        if not receive_code:
+            receive_code = (self.config.password or "").strip()
+        # 登录态枚举才能拿到 pick_code（生成可播放 strm 必需）。
+        # 若未配置 Cookie，回退免登录枚举，但生成 strm 时会因缺 pick_code 而报错。
+        client = None
+        cookie = (self.config.cookie or "").strip()
+        if cookie:
+            try:
+                client = P115Client(cookie)
+            except Exception as exc:
+                raise RuntimeError("115 Cookie 无效，请在「115 账号」页重新登录授权：%s" % exc) from exc
+        files = list(self._walk(share_iterdir, share_code, receive_code, client=client))
+        return files
+
+    def _walk(
+        self, share_iterdir: object, share_code: str, receive_code: str,
+        client: object = None,
+    ) -> Iterable[ShareFile]:
+        # Each element: (cid, display path). cid=0 is the share root.
+        stack: list[tuple[int, str]] = [(0, "/")]
+        seen_dirs: set[int] = set()
+        min_size = self.config.min_video_size_mb * 1024 * 1024
+
+        while stack:
+            cid, path = stack.pop()
+            if cid in seen_dirs:
+                continue
+            seen_dirs.add(cid)
+
+            try:
+                nodes = list(
+                    share_iterdir(  # type: ignore[operator]
+                        client,
+                        share_code,
+                        receive_code,
+                        cid=cid,
+                        app="web",
+                    )
+                )
+            except Exception as exc:
+                text = str(exc)
+                low = text.lower()
+                if ("登录" in text or "login" in low or "990001" in text or
+                        "password" in low or "提取码" in text or "recvcode" in low):
+                    raise RuntimeError(
+                        "分享需要提取码才能免登录访问，请在“分享密码 / 接收码”里填写提取码"
+                        "（或使用带 ?password= 的完整分享链接）。原始错误：%s" % text
+                    ) from exc
+                raise RuntimeError("枚举分享文件失败：%s" % text) from exc
+
+            for node in nodes:
+                if not isinstance(node, dict):
+                    continue
+                fid = str(node.get("id") or node.get("fid") or node.get("file_id") or "")
+                name = str(node.get("name") or "")
+                is_dir = bool(node.get("is_dir")) or node.get("type") == "directory"
+                if is_dir:
+                    if fid and fid.isdigit():
+                        stack.append((int(fid), path.rstrip("/") + "/" + name))
+                    continue
+
+                ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+                if ext not in self.config.video_suffix:
+                    continue
+                size = int(node.get("size") or 0)
+                if size < min_size:
+                    continue
+                pick_code = str(
+                    node.get("pick_code") or node.get("pickcode") or node.get("pc") or ""
+                )
+                # 115 的分享枚举接口不返回 pick_code 字段（只有 id/sha1/pick_expire），
+                # 但提取码可从 file_id 用登录用户的 stable_point 无损推算。
+                # 用登录态 client 计算，保证新同步的记录直接带可播放提取码。
+                if not pick_code and fid and client is not None:
+                    try:
+                        pick_code = str(client.to_pickcode(fid) or "")
+                    except Exception:
+                        pick_code = ""
+                yield ShareFile(
+                    file_id=fid,
+                    name=name,
+                    size=size,
+                    path=path,
+                    pick_code=pick_code,
+                    sha1=str(node.get("sha1") or ""),
+                    share_code=share_code,
+                    receive_code=receive_code,
+                )
+
+            if self.config.api_interval > 0:
+                time.sleep(self.config.api_interval)

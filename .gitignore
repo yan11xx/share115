@@ -1,0 +1,23 @@
+# Runtime data and real credentials — never publish
+data/
+config/config.yaml
+config/category.yaml
+config/tidy.yaml
+*.db
+*.log
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Editor / OS files
+.idea/
+.vscode/
+.DS_Store
+
+# Local ad-hoc host/debug scripts (contain deployment-specific commands)
+remote_*.sh
+remote_*.bat

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 48" role="img" aria-label="115">
+  <defs>
+    <linearGradient id="cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4aa8ff"/>
+      <stop offset="100%" stop-color="#0b62d8"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0b4fd8" flood-opacity=".28"/>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <path d="M16 40 C8 40 3 34 5 27 C7 20 14 16 21 18 C25 9 35 5 44 9 C52 12 57 20 55 28 C62 30 66 36 64 41 C62 45 57 47 51 47 H20 C17 47 16 44 16 40 Z" fill="url(#cloud)"/>
+  </g>
+  <text x="35" y="33" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="800" letter-spacing="-1" fill="#ffffff">115</text>
+</svg>

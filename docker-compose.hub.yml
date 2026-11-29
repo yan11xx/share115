@@ -1,0 +1,22 @@
+# 从 Docker Hub 拉取镜像部署（配合 push.sh 使用）
+# 用法：docker compose -f docker-compose.hub.yml up -d
+# 换账号：DOCKERHUB_USERNAME=<用户名> docker compose -f docker-compose.hub.yml up -d
+# 与 docker-compose.yml 的区别：只拉镜像、不本地构建（无 build: .）
+services:
+  share-organizer:
+    image: ${DOCKERHUB_USERNAME:-yan11xx}/share115:${DOCKERHUB_TAG:-latest}
+    container_name: share-organizer
+    restart: unless-stopped
+    volumes:
+      - ./config:/app/config:ro
+      - ./data:/app/data
+      - /vol1/1000/video/share:/app/data/strm
+    command: ["--config", "/app/config/config.yaml", "--serve"]
+    networks:
+      ipvlan_net:
+        ipv4_address: 192.0.2.10
+
+networks:
+  ipvlan_net:
+    external: true
+    name: ipvlan_net

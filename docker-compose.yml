@@ -1,0 +1,25 @@
+# 首次部署先创建网络：
+#   docker network create -d ipvlan -o parent=eth0 -o ipvlan_mode=l2 \
+#     --subnet 192.0.2.0/24 --gateway 192.0.2.1 ipvlan_net
+# 控制台地址：http://192.0.2.10:9120 ，Emby 反代：http://192.0.2.10:9121
+services:
+  share-organizer:
+    build: .
+    container_name: share-organizer
+    restart: unless-stopped
+    volumes:
+      # config.yaml contains the TMDB key - keep it out of the image
+      - ./config:/app/config:ro
+      # config.yaml uses ./data/... paths relative to WORKDIR /app
+      - ./data:/app/data
+      # Emby media library: share.local_path is ./data/strm -> /app/data/strm
+      - /vol1/1000/video/share:/app/data/strm
+    command: ["--config", "/app/config/config.yaml", "--serve"]
+    networks:
+      ipvlan_net:
+        ipv4_address: 192.0.2.10
+
+networks:
+  ipvlan_net:
+    external: true
+    name: ipvlan_net
