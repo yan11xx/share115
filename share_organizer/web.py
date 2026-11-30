@@ -12,6 +12,7 @@ API:
   GET  /api/tmdb/search?q=&year=&type=&page=   list candidates for correction
   GET  /api/tmdb/image?path=/x.jpg  poster proxy (honors configured proxy)
   POST /api/proxy/check             verify outbound proxy connectivity
+  POST /api/emby/proxy/check        verify one Emby upstream (direct, no proxy)
   POST /api/container/restart       restart the running container (Emby proxy settings)
   POST /api/notify/test             send a Telegram test message
   POST /api/emby/webhook?token=...  Emby webhook (play/ingest/delete/auth) -> Telegram
@@ -798,6 +799,11 @@ class WebApp:
                 return {"ok": True, "status": 401, "note": "网络可达（密钥无效属正常）"}
             self._logger().warning("代理连通性检测失败：%s", text[:200])
             return {"ok": False, "error": text}
+
+    def check_emby_proxy(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Ping one configured Emby upstream directly (never via the proxy)."""
+        from .emby_proxy import check_upstream
+        return check_upstream(str(body.get("upstream") or "").strip())
 
     def start_job(
         self, apply: bool, json_path: str = "", links: list[str] | None = None,
@@ -1606,6 +1612,8 @@ def make_handler(app: WebApp, require_auth: bool = True) -> type[BaseHTTPRequest
                 return self._send(200, app.check_tmdb())
             if route == "/api/proxy/check":
                 return self._send(200, app.check_proxy())
+            if route == "/api/emby/proxy/check":
+                return self._send(200, app.check_emby_proxy(body))
             if route == "/api/notify/test":
                 return self._send(200, app.send_test_notification(body))
             if route == "/api/emby/webhook":

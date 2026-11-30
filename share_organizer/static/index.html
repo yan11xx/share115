@@ -72,6 +72,11 @@
   .proxy-head .proxy-name { flex: 1 1 200px; min-width: 160px; }
   .proxy-item .row { margin-top: 10px; }
   .proxy-item .link-btn { color: var(--muted); }
+  .proxy-item .api-key-line { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+  .proxy-item .api-key-line input { flex: 1 1 auto; min-width: 0; }
+  .proxy-item .ping-result { font-size: 12px; color: var(--muted); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  .proxy-item .ping-result.ok { color: var(--ok); }
+  .proxy-item .ping-result.err { color: var(--err); }
 
   /* panels & cards */
   .panel { display: none; }
@@ -454,7 +459,6 @@
         <span class="msg" id="embyProxyMsg"></span>
       </div>
       <div class="status-line" id="restartState"></div>
-      <p class="hint">ipvlan 部署下容器直接持有局域网 IP，无需映射端口；每条反代的上游地址必须能从容器内访问。重启期间控制台会短暂中断（约数秒），页面会自动刷新。若容器未设置 <code>restart: unless-stopped</code> 且未挂载 docker.sock，请在宿主机执行 <code>docker restart share-organizer</code>。</p>
     </section>
   </div>
 
@@ -1726,7 +1730,7 @@ function renderEmbyProxies() {
       <div class="row">
         <div><label>反代监听端口</label><input data-proxy-field="port" data-type="num" placeholder="9121" value="${Number(p.port) || 9121}"></div>
         <div><label>上游 Emby 地址（容器内可访问）</label><input data-proxy-field="upstream" placeholder="http://Emby地址:8096" value="${esc(p.upstream || '')}"></div>
-        <div><label>Emby API Key（可选，用于取海报）</label><input data-proxy-field="api_key" type="password" autocomplete="new-password" placeholder="该 Emby 的 API Key" value="${esc(p.api_key || '')}"></div>
+        <div><label>Emby API Key（可选，用于取海报）</label><div class="api-key-line"><input data-proxy-field="api_key" type="password" autocomplete="new-password" placeholder="该 Emby 的 API Key" value="${esc(p.api_key || '')}"><button type="button" class="link-btn" onclick="checkEmbyProxy(${i})">检测连通性</button><span class="ping-result"></span></div></div>
       </div>
       <label class="check" style="margin-top:8px"><input type="checkbox" data-proxy-field="replace_playback" ${p.replace_playback !== false ? 'checked' : ''}> 播放换链（拦截 Emby 播放请求，把 strm 里的 115 地址换成直链后 302，避免 Emby 无法访问 strm 中的地址）</label>
     </div>`).join('');
@@ -1756,6 +1760,41 @@ function removeEmbyProxy(index) {
   currentConfig.emby_proxies = collectEmbyProxies();
   currentConfig.emby_proxies.splice(index, 1);
   renderEmbyProxies();
+}
+async function checkEmbyProxy(index) {
+  const item = document.querySelector('#embyProxyList .proxy-item[data-proxy-index="' + index + '"]');
+  if (!item) return;
+  const upstream = (item.querySelector('[data-proxy-field="upstream"]').value || '').trim();
+  const out = item.querySelector('.ping-result');
+  if (!out) return;
+  if (!upstream) {
+    out.textContent = '✗ 未填写上游地址';
+    out.title = out.textContent;
+    out.className = 'ping-result err';
+    return;
+  }
+  out.textContent = '检测中…';
+  out.className = 'ping-result';
+  try {
+    const r = await api('/api/emby/proxy/check', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({upstream}),
+    });
+    if (r.ok) {
+      const name = [r.name, r.version].filter(Boolean).join(' · ');
+      out.textContent = '✓ 连通' + (name ? ' · ' + name : '') + (r.latency_ms != null ? ' · ' + r.latency_ms + 'ms' : '');
+      out.className = 'ping-result ok';
+    } else {
+      out.textContent = '✗ 不通 · ' + (r.error || '未知错误');
+      out.className = 'ping-result err';
+    }
+    out.title = out.textContent;
+  } catch (e) {
+    out.textContent = '✗ 检测失败 · ' + e.message;
+    out.title = out.textContent;
+    out.className = 'ping-result err';
+  }
 }
 function fillForm() {
   document.querySelectorAll('[data-key]').forEach(el => {

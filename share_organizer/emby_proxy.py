@@ -11,11 +11,14 @@ separate concern. This is a plain port forward.
 from __future__ import annotations
 
 import http.client
+import json
 import re
 import select
 import socket
 import threading
+import time
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
@@ -26,6 +29,30 @@ StreamResolver = Callable[[str, str, str, str], str | None]
 
 # /emby/videos/<itemId>/stream.mp4  (also /original, /stream/<name>)
 _STREAM_PATH_RE = re.compile(r"/videos/(?P<item>[^/]+)/(?:stream|original)", re.I)
+
+
+def check_upstream(upstream: str, timeout: float = 5.0) -> dict[str, Any]:
+    """Ping an Emby upstream's public info endpoint (direct, no proxy).
+
+    Returns a small dict always: ok/name/version/latency_ms/error. Never raises.
+    """
+    base = (upstream or "").strip().rstrip("/")
+    if not base:
+        return {"ok": False, "error": "未填写上游地址"}
+    url = base + "/emby/System/Info/Public"
+    started = time.monotonic()
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(url, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8", "replace"))
+        return {
+            "ok": True,
+            "name": str(payload.get("ServerName") or payload.get("Name") or ""),
+            "version": str(payload.get("Version") or ""),
+            "latency_ms": int((time.monotonic() - started) * 1000),
+        }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc) or exc.__class__.__name__}
 
 
 def pick_media_path(payload: Any, media_source_id: str = "") -> str:

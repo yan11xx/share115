@@ -388,5 +388,60 @@ class TestServeUsesDatabaseProxyConfig(unittest.TestCase):
         self.assertEqual([c.args[2] for c in started.call_args_list], [9121, 9122])
 
 
+class CheckUpstreamHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path != "/emby/System/Info/Public":
+            self.send_error(404)
+            return
+        body = json.dumps({
+            "ServerName": "客厅 Emby", "Version": "4.8.11.0",
+        }).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class TestCheckUpstream(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), CheckUpstreamHandler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.base = "http://127.0.0.1:%d" % cls.server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+
+    def test_public_info_and_direct_connection(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {
+            "HTTP_PROXY": "http://127.0.0.1:1",
+            "HTTPS_PROXY": "http://127.0.0.1:1",
+        }):
+            result = emby_proxy.check_upstream(self.base + "/")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["name"], "客厅 Emby")
+        self.assertEqual(result["version"], "4.8.11.0")
+        self.assertGreaterEqual(result["latency_ms"], 0)
+
+    def test_empty_and_unreachable(self):
+        self.assertFalse(emby_proxy.check_upstream("")["ok"])
+        self.assertFalse(emby_proxy.check_upstream("http://127.0.0.1:1")["ok"])
+
+    def test_web_app_delegates_to_check_upstream(self):
+        from unittest import mock
+        from share_organizer import web
+        with mock.patch.object(emby_proxy, "check_upstream", return_value={"ok": True}) as fn:
+            result = web.WebApp.check_emby_proxy(mock.Mock(), {"upstream": " http://x "})
+        self.assertEqual(result, {"ok": True})
+        fn.assert_called_once_with("http://x")
+
+
 if __name__ == "__main__":
     unittest.main()
