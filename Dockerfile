@@ -7,7 +7,7 @@ COPY config/ /app/config/
 
 # p115client is required for 115 link swap (/d and /s) and live share enumeration.
 # Do not swallow install failures here, otherwise the image silently loses playback swap.
-RUN pip install --no-cache-dir p115client
+RUN pip install --no-cache-dir --timeout 120 --retries 5 p115client
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
