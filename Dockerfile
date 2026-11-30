@@ -5,8 +5,9 @@ WORKDIR /app
 COPY share_organizer/ /app/share_organizer/
 COPY config/ /app/config/
 
-# p115client is optional; install it for live share enumeration
-RUN pip install --no-cache-dir p115client || true
+# p115client is required for 115 link swap (/d and /s) and live share enumeration.
+# Do not swallow install failures here, otherwise the image silently loses playback swap.
+RUN pip install --no-cache-dir p115client
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
