@@ -5,6 +5,7 @@ with status 'unrecognized' so a human can correct them later.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -30,8 +31,16 @@ from .recognizer import Recognizer
 from .strm import (
     _route as strm_route, build_strm_path, parse_share_identity, write_strm,
 )
-from .washing import select_winners
+from .washing import has_replace_policy, select_winners, select_with_history
 from . import yaml_lite as yaml_load
+
+# 写入记录快照的识别字段，供后续跨批次洗版直接比较，无需重新解析文件名。
+_WASH_INFO_FIELDS = (
+    "title", "year", "tmdb_id", "media_type", "season_num", "episode_num",
+    "resolution", "video_format", "video_codec", "audio_codec", "audio_count",
+    "group", "resource_effect", "resource_type", "resource_pix",
+    "resource_team", "resource_version",
+)
 
 
 def _share_url(code: str) -> str:
@@ -100,6 +109,92 @@ class Organizer:
         self.policy = load_policy(config.category_file, config.category_yaml)
         self.wash = load_policy(config.tidy_file, config.tidy_yaml)
 
+    # ---- cross-batch washing helpers ----
+
+    def _rebuild_info_from_record(self, record: Any) -> MediaInfo | None:
+        """从历史记录还原识别信息，用于和新版本比较洗版优先级。
+
+        新记录快照里直接存了识别字段，优先使用；旧记录回退到文件名解析
+        （new_name 按命名规则渲染，默认带齐画质标签，original_name + 原始
+        路径作为补充）。身份字段用记录里的权威值覆盖（可能经过人工纠正）。
+        """
+        saved = (record.result_snapshot or {}).get("wash_info") or {}
+        if isinstance(saved, dict) and saved:
+            info = MediaInfo(**{
+                k: v for k, v in saved.items()
+                if k in MediaInfo.__dataclass_fields__
+            })
+            if record.tmdb_id:
+                info.tmdb_id = record.tmdb_id
+            if record.media_type:
+                info.media_type = record.media_type
+            if record.season_number is not None:
+                info.season_num = record.season_number
+            if record.episode_number is not None:
+                info.episode_num = record.episode_number
+            return info
+
+        parser = getattr(self.recognizer, "_parse_hints", None)
+        if not callable(parser):
+            return None
+        snapshot = record.source_snapshot or {}
+        path = str(snapshot.get("path") or "")
+        parsed: list[MediaInfo] = []
+        for name, hint_path in (
+            (record.new_name, ""),
+            (record.original_name, path),
+        ):
+            if not name:
+                continue
+            parsed.append(parser(name, hint_path))
+        if not parsed:
+            return None
+        info = copy.deepcopy(parsed[0])
+        tech_fields = (
+            "resolution", "video_format", "video_codec", "audio_codec",
+            "audio_count", "group", "resource_effect", "resource_type",
+            "resource_pix", "resource_team", "resource_version",
+        )
+        for other in parsed[1:]:
+            for key in tech_fields:
+                if not getattr(info, key, "") and getattr(other, key, ""):
+                    setattr(info, key, getattr(other, key))
+            if not info.title and other.title:
+                info.title = other.title
+            if not info.year and other.year:
+                info.year = other.year
+        if record.tmdb_id:
+            info.tmdb_id = record.tmdb_id
+        if record.media_type:
+            info.media_type = record.media_type
+        if record.season_number is not None:
+            info.season_num = record.season_number
+        if record.episode_number is not None:
+            info.episode_num = record.episode_number
+        return info
+
+    def _history_candidates(self) -> list[tuple[str, MediaInfo, int, str, int]]:
+        """历史已生成且 strm 仍有效的版本，供跨批次洗版比较。"""
+        getter = getattr(self.store, "living_strm_records", None)
+        if not callable(getter):
+            return []
+        items: list[tuple[str, MediaInfo, int, str, int]] = []
+        for record in getter():
+            if record.id is None:
+                continue
+            info = self._rebuild_info_from_record(record)
+            if info is None:
+                continue
+            try:
+                size = int((record.source_snapshot or {}).get("size") or 0)
+            except (TypeError, ValueError):
+                size = 0
+            items.append((
+                record.external_file_id, info, size,
+                record.strm_path, record.id,
+            ))
+        return items
+
     def plan(self, files: list[ShareFile]) -> list[dict[str, Any]]:
         """Build and return an actionable plan without writing anything."""
         planned: list[dict[str, Any]] = []
@@ -119,8 +214,19 @@ class Organizer:
             if self.recognizer.is_recognized(p["info"])
         ]
         keep = select_winners(candidates, self.wash or {})
+        washout: dict[str, list[int]] = {}
+        wash_reasons: dict[str, str] = {}
+        if candidates and has_replace_policy(self.wash or {}):
+            history = self._history_candidates()
+            if history:
+                keep, washout, wash_reasons = select_with_history(
+                    candidates, history, self.wash or {}, batch_keep=keep
+                )
         for item in planned:
-            item["keep"] = keep.get(item["file"].file_id, True)
+            fid = item["file"].file_id
+            item["keep"] = keep.get(fid, True)
+            item["washout_ids"] = washout.get(fid, [])
+            item["wash_reason"] = wash_reasons.get(fid, "")
         return planned
 
     def run(self, files: list[ShareFile], persist: bool = True) -> OrganizeReport:
@@ -170,7 +276,7 @@ class Organizer:
                 report.unrecognized += 1
             elif not item["keep"]:
                 record.status = STATUS_UNQUALIFIED
-                record.reason = "洗版策略判定为不保留"
+                record.reason = item.get("wash_reason") or "洗版策略判定为不保留"
                 report.unqualified += 1
             else:
                 try:
@@ -209,7 +315,43 @@ class Organizer:
                     record.result_snapshot = {
                         "new_name": new_name, "target": target,
                         "url": result.content, "created": result.created,
+                        "wash_info": {
+                            k: getattr(info, k, "") for k in _WASH_INFO_FIELDS
+                        },
                     }
+                    wash_ids = item.get("washout_ids") or []
+                    if wash_ids:
+                        marked = 0
+                        delete_errors: list[str] = []
+                        new_abs = os.path.abspath(target)
+                        for rid in wash_ids:
+                            old_rec = self.store.get(rid)
+                            if old_rec is None:
+                                continue
+                            old_path = old_rec.strm_path
+                            # 新旧路径相同意味着只是覆盖；删掉会把刚写好的新 strm 一起删掉
+                            if (
+                                old_path and not self.config.dry_run
+                                and os.path.abspath(old_path) != new_abs
+                            ):
+                                try:
+                                    if os.path.exists(old_path):
+                                        os.remove(old_path)
+                                except OSError as exc:
+                                    delete_errors.append(str(exc))
+                            if not self.config.dry_run:
+                                self.store.mark_washed_out(
+                                    [rid],
+                                    "已被新版本洗掉：%s" % (file.name or file.file_id),
+                                    by_file_id=file.file_id,
+                                )
+                            marked += 1
+                        if self.config.dry_run:
+                            record.reason += "；预览将洗掉 %d 个旧版本" % len(wash_ids)
+                        else:
+                            record.reason += "；已洗掉 %d 个旧版本" % marked
+                        if delete_errors:
+                            record.reason += "（旧文件删除失败：%s）" % "、".join(delete_errors[:2])
                     report.success += 1
                     if file.file_id:
                         existing_ids.add(file.file_id)

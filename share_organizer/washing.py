@@ -178,6 +178,38 @@ def mode_of(policy: dict[str, Any]) -> str:
     return str(policy.get("mode") or "coexist").lower()
 
 
+def media_identity(info: MediaInfo) -> str:
+    """竞争分组键：TMDB ID 优先，剧集按季+集细分。
+
+    TMDB ID 比标题可靠（同一部作品可能有不同语言标题），所以只要有 ID
+    就用 ID；历史记录重建出的 MediaInfo 与新识别结果靠这个键对齐。
+    """
+    base = "%s|%s|S%02d" % (
+        info.tmdb_id or info.title, info.media_type, info.season_num or 0
+    )
+    if info.episode_num is not None:
+        base += "E%04d" % info.episode_num
+    return base
+
+
+def applicable_policies(
+    policies: dict[str, Any], reference: MediaInfo,
+) -> list[dict[str, Any]]:
+    """策略按优先级排序后，取适用于 reference 媒体类型的那一组。"""
+    by_type: dict[str, list[dict[str, Any]]] = {}
+    for name, policy in (policies or {}).items():
+        if not isinstance(policy, dict):
+            continue
+        p = dict(policy)
+        p["name"] = name
+        by_type.setdefault(str(p.get("media_type") or "all"), []).append(p)
+    for group in by_type.values():
+        group.sort(key=lambda p: (
+            rule_level(reference, p), 0 if "priority_level" in p else 1
+        ))
+    return (by_type.get(reference.media_type) or []) + (by_type.get("all") or [])
+
+
 def select_winners(
     candidates: list[tuple[str, MediaInfo, int]],
     policies: dict[str, Any],
@@ -187,33 +219,12 @@ def select_winners(
     if not candidates:
         return keep
 
-    # Group key: media identity; when scope=group also split by version bucket
-    def identity(info: MediaInfo) -> str:
-        # Movies: same title/tmdb are competing versions.
-        # TV: each episode is its own identity; only versions of the SAME
-        # episode compete, otherwise S01E02 would be washed by S01E01.
-        base = "%s|%s|S%02d" % (info.title or info.tmdb_id, info.media_type, info.season_num or 0)
-        if info.episode_num is not None:
-            base += "E%04d" % info.episode_num
-        return base
-
-    policies_by_type: dict[str, list[dict[str, Any]]] = {}
-    for name, policy in policies.items():
-        if not isinstance(policy, dict):
-            continue
-        p = dict(policy)
-        p["name"] = name
-        media_type = str(p.get("media_type") or "all")
-        policies_by_type.setdefault(media_type, []).append(p)
-    for group in policies_by_type.values():
-        group.sort(key=lambda p: (rule_level(candidates[0][1], p), 0 if "priority_level" in p else 1))
-
     groups: dict[str, list[tuple[str, MediaInfo, int]]] = {}
     for fid, info, size in candidates:
-        groups.setdefault(identity(info), []).append((fid, info, size))
+        groups.setdefault(media_identity(info), []).append((fid, info, size))
 
     for key, members in groups.items():
-        applicable = (policies_by_type.get(members[0][1].media_type) or []) + (policies_by_type.get("all") or [])
+        applicable = applicable_policies(policies, candidates[0][1])
         for policy in applicable:
             mode = mode_of(policy)
             if mode == "coexist":
@@ -251,3 +262,83 @@ def select_winners(
             else:
                 break
     return keep
+
+
+def has_replace_policy(policies: dict[str, Any]) -> bool:
+    """是否配置了 replace（洗版）策略。其他模式不参与跨批次比较。"""
+    return any(
+        isinstance(p, dict) and mode_of(p) == "replace"
+        for p in (policies or {}).values()
+    )
+
+
+def select_with_history(
+    incoming: list[tuple[str, MediaInfo, int]],
+    history: list[tuple[str, MediaInfo, int, str, Any]],
+    policies: dict[str, Any],
+    batch_keep: dict[str, bool] | None = None,
+) -> tuple[dict[str, bool], dict[str, list[Any]], dict[str, str]]:
+    """把本批次赢家与历史已生成 strm 的版本再比一次。
+
+    history 每项 = (file_id, info, size, strm_path, record_id)。
+    返回 (keep, washout, reasons)：
+      keep    : file_id -> 本次是否生成 strm
+      washout : file_id -> 被它洗掉的历史 record_id 列表
+      reasons : file_id -> 被历史版本洗掉时的提示文案
+    只有 replace 策略做跨批次比较；coexist / max_size 等保持原行为。
+    """
+    keep = dict(batch_keep) if batch_keep is not None else {
+        fid: True for fid, _, _ in incoming
+    }
+    washout: dict[str, list[Any]] = {}
+    reasons: dict[str, str] = {}
+
+    if not has_replace_policy(policies):
+        return keep, washout, reasons
+
+    history_by_identity: dict[
+        str, list[tuple[str, MediaInfo, int, str, Any]]
+    ] = {}
+    for key, info, size, path, rid in history:
+        if not path or rid is None:
+            continue
+        history_by_identity.setdefault(media_identity(info), []).append(
+            (key, info, size, path, rid)
+        )
+
+    for fid, info, size in incoming:
+        if not keep.get(fid, True):
+            continue  # 批次内已经输了，不再和历史比
+        replace_policies = [
+            p for p in applicable_policies(policies, info)
+            if mode_of(p) == "replace"
+        ]
+        if not replace_policies:
+            continue
+        policy = replace_policies[0]
+        # 同一个 file_id 的强制重跑不是新版本，不能拿它自己把自己洗掉
+        group = [
+            h for h in history_by_identity.get(media_identity(info), [])
+            if h[0] != fid
+        ]
+        if not group:
+            continue
+
+        new_level = rule_level(info, policy)
+        levels = [(rule_level(h[1], policy), h[2]) for h in group]
+        best_level = min(level for level, _ in levels)
+        best_size = max(hsize for level, hsize in levels if level == best_level)
+        # 等级数字越小越优先；同级时体积大者胜出。
+        wins = new_level < best_level or (
+            new_level == best_level and size > best_size
+        )
+        if wins:
+            washout[fid] = [h[4] for h in group]
+        else:
+            keep[fid] = False
+            reasons[fid] = (
+                "被历史版本洗掉：同媒体已有更高优先级版本"
+                "（本次等级 %d，历史等级 %d），不生成 strm"
+                % (new_level, best_level)
+            )
+    return keep, washout, reasons

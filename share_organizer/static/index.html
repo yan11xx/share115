@@ -581,7 +581,7 @@
         <div>
           <div class="sec-title" style="margin:0 0 10px">同集 / 同电影冲突模式</div>
           <div class="mode-group">
-            <button class="mode-card" data-mode="replace" onclick="setWashMode('replace')"><b>洗版</b><small>保留优先级最高的版本</small><span class="help-dot" title="删除目标目录中同一集/同一电影的旧版本，按下方优先级规则选优">?</span></button>
+            <button class="mode-card" data-mode="replace" onclick="setWashMode('replace')"><b>洗版</b><small>保留优先级最高的版本</small><span class="help-dot" title="新分享会与历史已生成的 strm 比较：优先级更高才生成并删除旧版本，更低则标记被洗掉、本次不生成。同一部电影或同一集才互相竞争">?</span></button>
             <button class="mode-card" data-mode="coexist" onclick="setWashMode('coexist')"><b>共存</b><small>不同版本都保留</small><span class="help-dot" title="只要文件名不同，同一集的不同版本将共存，不使用优先级规则">?</span></button>
             <button class="mode-card" data-mode="skip" onclick="setWashMode('skip')"><b>跳过</b><small>已有该集则不再生成</small><span class="help-dot" title="目标目录已有同集/同电影时，新文件直接标为已淘汰，不使用优先级规则">?</span></button>
           </div>

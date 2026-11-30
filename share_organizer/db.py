@@ -6,7 +6,7 @@ import sqlite3
 import threading
 from typing import Any
 
-from .models import OrganizeRecord, STATUSES, STATUS_UNQUALIFIED
+from .models import OrganizeRecord, STATUSES, STATUS_SUCCESS, STATUS_UNQUALIFIED
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS organize_records (
@@ -117,6 +117,7 @@ class RecordStore:
                      "add_sync", "finish_sync", "list_syncs", "delete_sync",
                      "is_link_synced", "synced_file_ids", "delete_records",
                      "set_sync_check", "records_for_share", "mark_strm_removed",
+                     "living_strm_records", "mark_washed_out",
                      "get_sync", "delete_syncs"):
             original = getattr(self, name)
 
@@ -424,6 +425,26 @@ class RecordStore:
                 ids.add(row["external_file_id"])
         return ids
 
+    def living_strm_records(self) -> list[OrganizeRecord]:
+        """历史记录里 strm 仍在、可用于跨批次洗版比较的成功记录。"""
+        rows = self.conn.execute(
+            "SELECT * FROM organize_records WHERE status=? "
+            "AND strm_path IS NOT NULL AND strm_path<>''",
+            (STATUS_SUCCESS,),
+        ).fetchall()
+        items: list[OrganizeRecord] = []
+        for row in rows:
+            try:
+                snapshot = json.loads(row["result_snapshot"] or "{}")
+            except Exception:
+                continue
+            if not snapshot.get("created"):
+                continue
+            if snapshot.get("strm_removed") or snapshot.get("washed_out"):
+                continue
+            items.append(self._to_record(row))
+        return items
+
     def delete_records(self, ids: list[int]) -> int:
         """Delete records and their events. Never touches strm or share files."""
         cleaned = [int(x) for x in ids]
@@ -497,3 +518,29 @@ class RecordStore:
             rec.updated_at = datetime.now().isoformat(timespec="seconds")
             self.upsert(rec)
             self.add_event(rid, "share_expired", message)
+
+    def mark_washed_out(
+        self, record_ids: list[int], reason: str = "", by_file_id: str = "",
+    ) -> None:
+        """把旧版本记录标记为已被新版本洗掉（strm 文件由调用方删除）。
+
+        被洗掉后不再参与后续洗版比较，也不再算作已生成 strm 的重复文件。
+        """
+        from datetime import datetime
+        message = reason or "已被更高优先级版本洗掉"
+        for rid in record_ids:
+            rec = self.get(rid)
+            if rec is None:
+                continue
+            snapshot = dict(rec.result_snapshot or {})
+            snapshot["created"] = False
+            snapshot["washed_out"] = True
+            if by_file_id:
+                snapshot["washed_out_by"] = by_file_id
+            rec.result_snapshot = snapshot
+            rec.strm_path = ""
+            rec.status = STATUS_UNQUALIFIED
+            rec.reason = message
+            rec.updated_at = datetime.now().isoformat(timespec="seconds")
+            self.upsert(rec)
+            self.add_event(rid, "washed_out", message)
