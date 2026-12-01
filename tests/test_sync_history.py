@@ -161,7 +161,7 @@ class TestSyncHistoryWeb(unittest.TestCase):
         from share_organizer.share_source import JsonShareSource
 
         class FakeSource:
-            def __init__(self, config, path=""):
+            def __init__(self, config, path="", progress=None):
                 calls.append(path)
 
             def enumerate(self):

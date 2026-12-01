@@ -888,7 +888,7 @@ class WebApp:
     def start_job(
         self, apply: bool, json_path: str = "", links: list[str] | None = None,
         force: bool = False, password: str = "",
-        ignored: list[str] | None = None,
+        ignored: list[str] | None = None, source: str = "",
     ) -> str:
         job_id = uuid.uuid4().hex[:8]
         job: dict[str, Any] = {
@@ -896,6 +896,7 @@ class WebApp:
             "status": "running",
             "apply": bool(apply),
             "force": bool(force),
+            "source": str(source or ""),
             "password": str(password or ""),
             "links": [str(x).strip() for x in (links or []) if str(x).strip()],
             "ignored": [str(x).strip() for x in (ignored or []) if str(x).strip()],
@@ -1033,10 +1034,25 @@ class WebApp:
                         share=replace(cfg.share, code=code, password=password or ""),
                     )
                     self._log(job, "  开始枚举分享文件…")
+
+                    def on_progress(text: str) -> None:
+                        self._log(job, "  " + text)
+                        self._logger().info("整理任务 %s %s", job["id"], text)
+                        if job.get("source") == "tg" and not progress_notice[0]:
+                            progress_notice[0] = True
+                            self._notify_job(
+                                job,
+                                "任务 %s 已进入整理流程，目录较多时可能需要几分钟。"
+                                % job["id"],
+                            )
+
+                    progress_notice = [False]
                     if jpath:
                         files = JsonShareSource(run_cfg.share, jpath).enumerate()
                     else:
-                        files = P115ShareSource(run_cfg.share).enumerate()
+                        files = P115ShareSource(
+                            run_cfg.share, progress=on_progress,
+                        ).enumerate()
                     folder_name = self._first_folder(files)
                     self._log(job, "  枚举到 %d 个文件（文件夹：%s）" % (
                         len(files), folder_name or "分享根目录"))

@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import Iterable
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Callable, Iterable
 
 from .config import ShareConfig
 from .models import ShareFile
@@ -18,6 +19,18 @@ from .models import ShareFile
 # webapi.115.com call can hang the organize thread forever, leaving a zombie
 # "running" sync record in the database.
 _ENUM_TIMEOUT = 30
+# A single share may contain hundreds of directories (a 1000-film share was
+# observed). Walking them one by one, with a 1-second sleep after every call,
+# took well over 15 minutes and looked like a hung job. Enumerate directories
+# concurrently instead; 8 workers handled 20 directories in ~0.5s with no
+# errors from 115.
+_ENUM_WORKERS = 8
+# Keep api_interval as a polite throttle for ordinary shares, but never let the
+# accumulated sleeps dominate a large share: 30 seconds total is plenty.
+_MAX_TOTAL_SLEEP = 30.0
+# Hard ceiling for the whole enumeration, so a stalled API cannot leave an
+# endless "running" record even if every individual request has a timeout.
+_ENUM_TOTAL_TIMEOUT = 15 * 60
 
 # 115 share links pasted from the app usually come with a title, an access-code
 # line and an "open in app" instruction. Only the URL / bare share code is a
@@ -138,8 +151,17 @@ class P115ShareSource(ShareSource):
 
     ``code`` may be a full share link (``https://115.com/s/xxx?password=yyy``)
     or a bare share code. ``password`` is used as the receive code when the
-    link has no ``password`` query parameter.
+    link has no ``password`` query parameter. ``progress``, when given, is
+    called with short Chinese status messages while directories are scanned.
     """
+
+    def __init__(
+        self, config: ShareConfig, progress: Callable[[str], None] | None = None
+    ):
+        super().__init__(config)
+        self.progress = progress
+        self._slept_total = 0.0
+        self._progress_mark = 0
 
     def _payload(self) -> dict[str, str]:
         raw = (self.config.code or "").strip()
@@ -189,6 +211,40 @@ class P115ShareSource(ShareSource):
         files = list(self._walk(share_iterdir, share_code, receive_code, client=client))
         return files
 
+    def _fetch_nodes(
+        self, share_iterdir: object, client: object,
+        share_code: str, receive_code: str, cid: int,
+    ) -> list[dict[str, Any]]:
+        """One directory listing; safe to call from a worker thread."""
+        try:
+            return list(
+                share_iterdir(  # type: ignore[operator]
+                    client, share_code, receive_code,
+                    cid=cid, app="web", timeout=_ENUM_TIMEOUT,
+                )
+            )
+        except Exception as exc:
+            text = str(exc)
+            low = text.lower()
+            if ("登录" in text or "login" in low or "990001" in text or
+                    "password" in low or "提取码" in text or "recvcode" in low):
+                raise RuntimeError(
+                    "分享需要提取码才能免登录访问，请在“分享密码 / 接收码”里填写提取码"
+                    "（或使用带 ?password= 的完整分享链接）。原始错误：%s" % text
+                ) from exc
+            raise RuntimeError("枚举分享文件失败：%s" % text) from exc
+
+    def _report_progress(self, dirs_done: int, files_found: int) -> None:
+        if not self.progress or dirs_done - self._progress_mark < 25:
+            return
+        self._progress_mark = dirs_done
+        try:
+            self.progress(
+                "已扫描 %d 个目录，发现 %d 个媒体文件…" % (dirs_done, files_found)
+            )
+        except Exception:
+            pass
+
     def _walk(
         self, share_iterdir: object, share_code: str, receive_code: str,
         client: object = None,
@@ -197,77 +253,86 @@ class P115ShareSource(ShareSource):
         stack: list[tuple[int, str]] = [(0, "/")]
         seen_dirs: set[int] = set()
         min_size = self.config.min_video_size_mb * 1024 * 1024
+        dirs_done = 0
+        files_found = 0
+        deadline = time.monotonic() + _ENUM_TOTAL_TIMEOUT
 
         while stack:
-            cid, path = stack.pop()
-            if cid in seen_dirs:
-                continue
-            seen_dirs.add(cid)
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    "枚举分享文件超时（超过 %d 分钟）：目录过多或 115 接口响应缓慢，"
+                    "请稍后重试或改用更小的分享" % (_ENUM_TOTAL_TIMEOUT // 60)
+                )
+            batch: list[tuple[int, str]] = []
+            while stack and len(batch) < _ENUM_WORKERS:
+                cid, path = stack.pop()
+                if cid in seen_dirs:
+                    continue
+                seen_dirs.add(cid)
+                batch.append((cid, path))
+            if not batch:
+                break
 
-            try:
-                nodes = list(
-                    share_iterdir(  # type: ignore[operator]
-                        client,
-                        share_code,
-                        receive_code,
-                        cid=cid,
-                        app="web",
-                        # 115 偶发无响应时不能让整理线程永久挂起（曾卡住十几分钟）
-                        timeout=_ENUM_TIMEOUT,
+            # Fetch a whole batch concurrently, then process results in the
+            # original discovery order so the strm output stays deterministic.
+            with ThreadPoolExecutor(max_workers=len(batch)) as pool:
+                futures = [
+                    (ctx, pool.submit(
+                        self._fetch_nodes, share_iterdir, client,
+                        share_code, receive_code, ctx[0],
+                    ))
+                    for ctx in batch
+                ]
+                scanned = [(ctx, future.result()) for ctx, future in futures]
+
+            for (cid, path), nodes in scanned:
+                dirs_done += 1
+                for node in nodes:
+                    if not isinstance(node, dict):
+                        continue
+                    fid = str(node.get("id") or node.get("fid") or node.get("file_id") or "")
+                    name = str(node.get("name") or "")
+                    is_dir = bool(node.get("is_dir")) or node.get("type") == "directory"
+                    if is_dir:
+                        if fid and fid.isdigit():
+                            stack.append((int(fid), path.rstrip("/") + "/" + name))
+                        continue
+
+                    suffix_group, ext = file_suffix_group(self.config, name)
+                    if not ext or suffix_group == "other":
+                        continue
+                    size = int(node.get("size") or 0)
+                    # 最小体积只约束视频；图片/字幕文件本来就很小。
+                    if suffix_group == "video" and size < min_size:
+                        continue
+                    pick_code = str(
+                        node.get("pick_code") or node.get("pickcode") or node.get("pc") or ""
                     )
-                )
-            except Exception as exc:
-                text = str(exc)
-                low = text.lower()
-                if ("登录" in text or "login" in low or "990001" in text or
-                        "password" in low or "提取码" in text or "recvcode" in low):
-                    raise RuntimeError(
-                        "分享需要提取码才能免登录访问，请在“分享密码 / 接收码”里填写提取码"
-                        "（或使用带 ?password= 的完整分享链接）。原始错误：%s" % text
-                    ) from exc
-                raise RuntimeError("枚举分享文件失败：%s" % text) from exc
+                    # 115 的分享枚举接口不返回 pick_code 字段（只有 id/sha1/pick_expire），
+                    # 但提取码可从 file_id 用登录用户的 stable_point 无损推算。
+                    # /d 路由的图片/字幕也需要 pick_code；/s 路由只靠三段 ID。
+                    needs_pickcode = suffix_group == "video" or str(self.config.strm_route).strip("/").lower() == "d"
+                    if not pick_code and fid and client is not None and needs_pickcode:
+                        try:
+                            pick_code = str(client.to_pickcode(fid) or "")
+                        except Exception:
+                            pick_code = ""
+                    files_found += 1
+                    yield ShareFile(
+                        file_id=fid,
+                        name=name,
+                        size=size,
+                        path=path,
+                        pick_code=pick_code,
+                        sha1=str(node.get("sha1") or ""),
+                        share_code=share_code,
+                        receive_code=receive_code,
+                        suffix_group=suffix_group,
+                    )
 
-            for node in nodes:
-                if not isinstance(node, dict):
-                    continue
-                fid = str(node.get("id") or node.get("fid") or node.get("file_id") or "")
-                name = str(node.get("name") or "")
-                is_dir = bool(node.get("is_dir")) or node.get("type") == "directory"
-                if is_dir:
-                    if fid and fid.isdigit():
-                        stack.append((int(fid), path.rstrip("/") + "/" + name))
-                    continue
-
-                suffix_group, ext = file_suffix_group(self.config, name)
-                if not ext or suffix_group == "other":
-                    continue
-                size = int(node.get("size") or 0)
-                # 最小体积只约束视频；图片/字幕文件本来就很小。
-                if suffix_group == "video" and size < min_size:
-                    continue
-                pick_code = str(
-                    node.get("pick_code") or node.get("pickcode") or node.get("pc") or ""
-                )
-                # 115 的分享枚举接口不返回 pick_code 字段（只有 id/sha1/pick_expire），
-                # 但提取码可从 file_id 用登录用户的 stable_point 无损推算。
-                # /d 路由的图片/字幕也需要 pick_code；/s 路由只靠三段 ID。
-                needs_pickcode = suffix_group == "video" or str(self.config.strm_route).strip("/").lower() == "d"
-                if not pick_code and fid and client is not None and needs_pickcode:
-                    try:
-                        pick_code = str(client.to_pickcode(fid) or "")
-                    except Exception:
-                        pick_code = ""
-                yield ShareFile(
-                    file_id=fid,
-                    name=name,
-                    size=size,
-                    path=path,
-                    pick_code=pick_code,
-                    sha1=str(node.get("sha1") or ""),
-                    share_code=share_code,
-                    receive_code=receive_code,
-                    suffix_group=suffix_group,
-                )
-
-            if self.config.api_interval > 0:
-                time.sleep(self.config.api_interval)
+            interval = float(self.config.api_interval or 0)
+            if interval > 0 and self._slept_total < _MAX_TOTAL_SLEEP:
+                nap = min(interval, _MAX_TOTAL_SLEEP - self._slept_total)
+                time.sleep(nap)
+                self._slept_total += nap
+            self._report_progress(dirs_done, files_found)

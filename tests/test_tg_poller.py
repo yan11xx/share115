@@ -77,6 +77,7 @@ class TelegramPollerTest(unittest.TestCase):
         self.assertTrue(tg_poller.handle_update(self.app, make_update(link)))
         self.app.start_job.assert_called_once_with(
             apply=True, links=[link], force=False, password="", ignored=[],
+            source="tg",
         )
         self.assertIn("job01", self.sent[0])
 

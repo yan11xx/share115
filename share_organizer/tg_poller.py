@@ -130,7 +130,7 @@ def handle_update(app: Any, update: dict[str, Any]) -> bool:
 
     job_id = app.start_job(
         apply=apply, links=links, force=force, password=password,
-        ignored=ignored,
+        ignored=ignored, source="tg",
     )
     label = "预览" if not apply else ("强制整理" if force else "整理")
     reply = "已创建%s任务 %s：%d 条分享" % (label, job_id, len(links))

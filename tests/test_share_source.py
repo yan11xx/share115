@@ -121,6 +121,81 @@ class TestP115ShareSource(unittest.TestCase):
             payload = src._payload()
         self.assertEqual(payload["receive_code"], "pw123")
 
+    def test_many_directories_are_enumerated_concurrently_with_progress(self):
+        """A 1000-directory share used to sleep for ~17 minutes; now it is fast."""
+        import threading
+        cfg = ShareConfig(
+            code="https://115.com/s/abc123?password=f7ak",
+            password="", api_interval=0, min_video_size_mb=0,
+        )
+        tree = {0: []}
+        for index in range(1, 101):
+            tree[0].append({"id": 1000 + index, "name": "Dir%03d" % index,
+                            "is_dir": True, "size": 0})
+            tree[1000 + index] = [{
+                "id": 5000 + index, "name": "Movie%03d.2024.1080p.mkv" % index,
+                "is_dir": False, "size": 1000, "pickcode": "pc%d" % index,
+            }]
+        threads: set[int] = set()
+
+        def iterdir(client, share_code, receive_code, cid=0, app="web", **kwargs):
+            threads.add(threading.get_ident())
+            for node in tree.get(cid, []):
+                yield dict(node)
+
+        messages: list[str] = []
+        src = P115ShareSource(cfg, progress=messages.append)
+        fake_tool = mock.MagicMock()
+        fake_tool.share_iterdir.side_effect = iterdir
+        fake_util = mock.MagicMock()
+        fake_util.share_extract_payload.return_value = {
+            "share_code": "abc123", "receive_code": "f7ak",
+        }
+        with mock.patch.dict(
+            sys.modules,
+            {"p115client": mock.MagicMock(), "p115client.tool": fake_tool,
+             "p115client.util": fake_util},
+        ):
+            files = src.enumerate()
+
+        self.assertEqual(len(files), 100)
+        self.assertEqual({f.name for f in files},
+                         {"Movie%03d.2024.1080p.mkv" % i for i in range(1, 101)})
+        self.assertGreater(len(threads), 1, "directories should be fetched in parallel")
+        self.assertGreaterEqual(len(messages), 3)
+        self.assertIn("已扫描", messages[-1])
+        self.assertIn("个媒体文件", messages[-1])
+
+    def test_api_interval_sleep_has_a_total_budget(self):
+        """Large shares must not spend one second sleeping per directory."""
+        cfg = ShareConfig(code="abc123", password="pw", api_interval=1.0,
+                          min_video_size_mb=0)
+        tree = {0: [
+            {"id": 100 + i, "name": "D%03d" % i, "is_dir": True, "size": 0}
+            for i in range(250)
+        ]}
+        for i in range(250):
+            tree[100 + i] = []
+
+        def iterdir(client, share_code, receive_code, cid=0, app="web", **kwargs):
+            for node in tree.get(cid, []):
+                yield dict(node)
+
+        src = P115ShareSource(cfg)
+        fake_tool = mock.MagicMock()
+        fake_tool.share_iterdir.side_effect = iterdir
+        fake_util = mock.MagicMock()
+        fake_util.share_extract_payload.return_value = {
+            "share_code": "abc123", "receive_code": "pw",
+        }
+        with mock.patch.dict(
+            sys.modules,
+            {"p115client": mock.MagicMock(), "p115client.tool": fake_tool,
+             "p115client.util": fake_util},
+        ), mock.patch("share_organizer.share_source.time.sleep") as slept:
+            self.assertEqual(src.enumerate(), [])
+        self.assertEqual(slept.call_count, 30)
+
 
 class TestExtractShareInputs(unittest.TestCase):
     def test_pasted_app_text_only_keeps_url(self):
