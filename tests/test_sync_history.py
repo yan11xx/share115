@@ -57,6 +57,21 @@ class TestSyncHistoryStore(unittest.TestCase):
         self.assertEqual(total, 1)
         self.assertEqual(items[0]["id"], error_id)
 
+    def test_abandon_running_syncs_marks_zombies(self):
+        zombie = self.store.add_sync("stale-link", True, "old-job")
+        done = self.store.add_sync("done-link", True, "ok-job")
+        self.store.finish_sync(done, "done", {"total": 1, "success": 1})
+        n = self.store.abandon_running_syncs("服务重启，任务已中断")
+        self.assertEqual(n, 1)
+        items, _ = self.store.list_syncs()
+        by_id = {i["id"]: i for i in items}
+        self.assertEqual(by_id[zombie]["status"], "error")
+        self.assertIn("服务重启", by_id[zombie]["error"])
+        self.assertTrue(by_id[zombie]["finished_at"])
+        self.assertEqual(by_id[done]["status"], "done")
+        # Idempotent: a second call finds nothing left to clean.
+        self.assertEqual(self.store.abandon_running_syncs(), 0)
+
     def test_folder_name_and_actual_status(self):
         from share_organizer.web import WebApp
         sid = self.store.add_sync("code-x", True, "job-1", folder_name="数码宝贝")

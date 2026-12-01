@@ -360,6 +360,21 @@ class RecordStore:
         )
         self.conn.commit()
 
+    def abandon_running_syncs(self, reason: str = "服务重启，任务已中断") -> int:
+        """标记上次进程遗留的 running 同步记录为失败。
+
+        整理任务线程随进程退出而消失，但数据库里的 ``running`` 状态不会自动
+        更新，页面会一直显示“进行中”。服务启动时调用本方法清理这些僵尸记录。
+        """
+        from datetime import datetime
+        cur = self.conn.execute(
+            "UPDATE share_sync_history SET status='error', error=?, "
+            "finished_at=? WHERE status='running'",
+            (reason, datetime.now().isoformat(timespec="seconds")),
+        )
+        self.conn.commit()
+        return int(cur.rowcount)
+
     def list_syncs(self, limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
         total = self.conn.execute(
             "SELECT COUNT(*) FROM share_sync_history"

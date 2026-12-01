@@ -14,6 +14,11 @@ from typing import Iterable
 from .config import ShareConfig
 from .models import ShareFile
 
+# Per-request timeout (seconds) for 115 share enumeration. Without it a stalled
+# webapi.115.com call can hang the organize thread forever, leaving a zombie
+# "running" sync record in the database.
+_ENUM_TIMEOUT = 30
+
 # 115 share links pasted from the app usually come with a title, an access-code
 # line and an "open in app" instruction. Only the URL / bare share code is a
 # usable target; everything else would be sent to 115 as a share_code and fail
@@ -207,6 +212,8 @@ class P115ShareSource(ShareSource):
                         receive_code,
                         cid=cid,
                         app="web",
+                        # 115 偶发无响应时不能让整理线程永久挂起（曾卡住十几分钟）
+                        timeout=_ENUM_TIMEOUT,
                     )
                 )
             except Exception as exc:

@@ -37,10 +37,11 @@ class TestP115ShareSource(unittest.TestCase):
             ],
         }
 
-    def fake_iterdir(self, client, share_code, receive_code, cid=0, app="web"):
+    def fake_iterdir(self, client, share_code, receive_code, cid=0, app="web", **kwargs):
         self.assertIsNone(client)
         self.assertEqual(share_code, "abc123")
         self.assertEqual(receive_code, "f7ak")
+        self.assertIn("timeout", kwargs)
         for node in self.tree.get(cid, []):
             yield dict(node)
 
@@ -78,7 +79,7 @@ class TestP115ShareSource(unittest.TestCase):
         tree = {0: [{"id": 9876543210, "name": "Show.S01E01.mkv", "is_dir": False,
                      "size": 2000, "sha1": "s9"}]}
 
-        def iterdir(client, share_code, receive_code, cid=0, app="web"):
+        def iterdir(client, share_code, receive_code, cid=0, app="web", **kwargs):
             for node in tree.get(cid, []):
                 yield dict(node)
 

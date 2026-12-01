@@ -110,6 +110,17 @@ class WebApp:
         self.log = app_log.logger_for(self.data_dir)
         self.share_login = ShareLogin()
         self.auth = AuthManager(config.db_path)
+        # 上次进程遗留的 running 同步记录在重启后不可能再完成，标记为中断，
+        # 避免页面长期显示“进行中”。测试也通过这里构造 WebApp，故只做 DB 更新。
+        try:
+            store = getattr(self, "store", None)
+            abandoned = store.abandon_running_syncs() if store else 0
+            if abandoned:
+                self._logger().warning(
+                    "已清理 %d 条上次进程遗留的进行中任务记录", abandoned
+                )
+        except Exception as exc:
+            self._logger().warning("清理遗留任务记录失败：%s", exc)
         self._logger().info(
             "服务启动：数据库=%s，日志=%s",
             os.path.abspath(config.db_path), self.log_path,
