@@ -622,23 +622,30 @@
       <h2>整理记录</h2>
       <p class="sub">原 / 新双行对照，同剧集聚为「剧集包」并可展开收起；支持批量纠正、按当前命名/分类规则批量重生成 strm（路径变化时清理旧文件）与批量删除。删除仅移除记录，不删除网盘文件和 strm</p>
       <div class="toolbar">
-        <select id="statusFilter" onchange="loadRecords()">
+        <select id="statusFilter" onchange="loadRecords(1)">
           <option value="">全部状态</option>
           <option value="success">已整理</option>
           <option value="unrecognized">待纠正</option>
           <option value="unqualified">已淘汰</option>
           <option value="failed">失败</option>
         </select>
-        <select id="typeFilter" onchange="loadRecords()">
+        <select id="typeFilter" onchange="loadRecords(1)">
           <option value="">全部类型</option>
           <option value="tv">剧集</option>
           <option value="movie">电影</option>
         </select>
-        <select id="categoryFilter" onchange="loadRecords()">
+        <select id="categoryFilter" onchange="loadRecords(1)">
           <option value="">全部分类</option>
         </select>
-        <input id="keyword" placeholder="搜索文件名 / TMDB ID" onkeydown="if(event.key==='Enter')loadRecords()">
-        <button onclick="loadRecords()">刷新记录</button>
+        <input id="keyword" placeholder="搜索文件名 / TMDB ID" onkeydown="if(event.key==='Enter')loadRecords(1)">
+        <select id="pageSize" onchange="changePageSize()" title="每页显示条数">
+          <option value="10">每页 10 条</option>
+          <option value="20">每页 20 条</option>
+          <option value="50" selected>每页 50 条</option>
+          <option value="100">每页 100 条</option>
+          <option value="200">每页 200 条</option>
+        </select>
+        <button onclick="loadRecords(1)">刷新记录</button>
         <button id="batchBtn" onclick="openBatchCorrect()" disabled>批量纠正 (<span id="selCount">0</span>)</button>
         <button id="batchRegenBtn" onclick="regenerateSelected()" disabled title="按当前命名/分类规则重新生成所选记录的 strm，并清理旧路径文件">批量重生成 (<span id="regenCount">0</span>)</button>
         <button onclick="regenerateAll()" title="按当前规则重新生成全部历史记录的 strm">全部重生成</button>
@@ -656,6 +663,7 @@
           <tbody id="records"></tbody>
         </table>
       </div>
+      <div class="pager" id="recordPager"></div>
     </section>
 
     <section class="card">
@@ -2313,13 +2321,22 @@ async function loadCategories() {
     sel.value = current;
   } catch (e) { /* keep default option */ }
 }
-async function loadRecords() {
+let recordPage = 1, recordPages = 1, recordTotal = 0;
+async function loadRecords(page) {
+  if (Number.isFinite(Number(page)) && Number(page) > 0) recordPage = Number(page);
+  const sizeEl = document.getElementById('pageSize');
+  const size = Number(sizeEl && sizeEl.value) || 50;
+  const offset = (recordPage - 1) * size;
   const status = document.getElementById('statusFilter').value;
   const type = document.getElementById('typeFilter').value;
   const category = encodeURIComponent(document.getElementById('categoryFilter').value);
   const keyword = encodeURIComponent(document.getElementById('keyword').value.trim());
   try {
-    const r = await api('/api/records?status=' + status + '&type=' + type + '&category=' + category + '&keyword=' + keyword + '&limit=200');
+    const r = await api('/api/records?status=' + status + '&type=' + type + '&category=' + category + '&keyword=' + keyword + '&limit=' + size + '&offset=' + offset);
+    recordTotal = Number(r.total || 0);
+    recordPages = Math.max(1, Math.ceil(recordTotal / size));
+    // If the last page shrank (e.g. after a batch delete), fall back to it.
+    if (recordPage > recordPages) { loadRecords(recordPages); return; }
     const tbody = document.getElementById('records');
     const items = r.items || [];
     tbody.innerHTML = '';
@@ -2403,9 +2420,25 @@ async function loadRecords() {
       tbody.appendChild(tr);
     });
     updateSelection();
-    msg('recordMsg', '共 ' + r.total + ' 条');
+    renderRecordPager();
+    msg('recordMsg', '共 ' + recordTotal + ' 条');
   } catch (e) { msg('recordMsg', e.message, 'err'); }
 }
+function renderRecordPager() {
+  const el = document.getElementById('recordPager');
+  if (!el) return;
+  if (recordTotal <= 0) { el.innerHTML = ''; return; }
+  const btn = (p, label, disabled) => '<button ' + (disabled ? 'disabled' : '') +
+    ' onclick="loadRecords(' + p + ')">' + label + '</button>';
+  el.innerHTML =
+    btn(1, '首页', recordPage <= 1) +
+    btn(recordPage - 1, '上一页', recordPage <= 1) +
+    '<span>第 ' + recordPage + ' / ' + recordPages + ' 页 · 每页 ' +
+      document.getElementById('pageSize').value + ' 条 · 共 ' + recordTotal + ' 条</span>' +
+    btn(recordPage + 1, '下一页', recordPage >= recordPages) +
+    btn(recordPages, '末页', recordPage >= recordPages);
+}
+function changePageSize() { loadRecords(1); }
 function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 let tmdbPage = 1, tmdbPages = 0;
 

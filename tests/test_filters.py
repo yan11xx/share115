@@ -77,6 +77,19 @@ class TestFilters(unittest.TestCase):
         data = self.get("/api/records?status=unrecognized&type=tv&limit=100")
         self.assertEqual(data["total"], 2)
 
+    def test_records_endpoint_pagination(self):
+        first = self.get("/api/records?limit=2&offset=0")
+        second = self.get("/api/records?limit=2&offset=2")
+        beyond = self.get("/api/records?limit=2&offset=4")
+        self.assertEqual(first["total"], 4)
+        self.assertEqual(second["total"], 4)
+        self.assertEqual(beyond["total"], 4)
+        self.assertEqual(len(first["items"]), 2)
+        self.assertEqual(len(second["items"]), 2)
+        self.assertEqual(beyond["items"], [])
+        names = {r["original_name"] for r in first["items"] + second["items"]}
+        self.assertEqual(names, {"A.mkv", "B.mkv", "C.mkv", "D.mkv"})
+
 
 if __name__ == "__main__":
     unittest.main()
