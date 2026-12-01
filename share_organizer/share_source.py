@@ -7,6 +7,7 @@ fixture source is kept for offline tests.
 from __future__ import annotations
 
 import json
+import random
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -24,10 +25,16 @@ _ENUM_TIMEOUT = 30
 # took well over 15 minutes and looked like a hung job. Enumerate directories
 # concurrently instead; 8 workers handled 20 directories in ~0.5s with no
 # errors from 115.
-_ENUM_WORKERS = 8
+_ENUM_WORKERS = 4
 # Keep api_interval as a polite throttle for ordinary shares, but never let the
-# accumulated sleeps dominate a large share: 30 seconds total is plenty.
-_MAX_TOTAL_SLEEP = 30.0
+# accumulated sleeps dominate a large share: 2 minutes total is enough to be
+# gentle on 115 without turning a directory walk into a 17-minute ordeal.
+_MAX_TOTAL_SLEEP = 120.0
+# 115 rate-limits heavy enumeration with HTTP 405/429. A short backoff and
+# retry recovers instead of failing the whole job after thousands of calls.
+_RETRYABLE_ERRORS = ("405", "429", "500", "502", "503", "504",
+                     "timed out", "timeout", "temporarily")
+_MAX_RETRIES = 4
 # Hard ceiling for the whole enumeration, so a stalled API cannot leave an
 # endless "running" record even if every individual request has a timeout.
 _ENUM_TOTAL_TIMEOUT = 15 * 60
@@ -215,24 +222,37 @@ class P115ShareSource(ShareSource):
         self, share_iterdir: object, client: object,
         share_code: str, receive_code: str, cid: int,
     ) -> list[dict[str, Any]]:
-        """One directory listing; safe to call from a worker thread."""
-        try:
-            return list(
-                share_iterdir(  # type: ignore[operator]
-                    client, share_code, receive_code,
-                    cid=cid, app="web", timeout=_ENUM_TIMEOUT,
+        """One directory listing; safe to call from a worker thread.
+
+        115 answers heavy enumeration with transient HTTP 405/429. Retry those
+        with a jittered backoff so one throttled call does not kill a job that
+        has already walked hundreds of directories.
+        """
+        last_exc: Exception | None = None
+        for attempt in range(_MAX_RETRIES):
+            try:
+                return list(
+                    share_iterdir(  # type: ignore[operator]
+                        client, share_code, receive_code,
+                        cid=cid, app="web", timeout=_ENUM_TIMEOUT,
+                    )
                 )
-            )
-        except Exception as exc:
-            text = str(exc)
-            low = text.lower()
-            if ("登录" in text or "login" in low or "990001" in text or
-                    "password" in low or "提取码" in text or "recvcode" in low):
-                raise RuntimeError(
-                    "分享需要提取码才能免登录访问，请在“分享密码 / 接收码”里填写提取码"
-                    "（或使用带 ?password= 的完整分享链接）。原始错误：%s" % text
-                ) from exc
-            raise RuntimeError("枚举分享文件失败：%s" % text) from exc
+            except Exception as exc:
+                last_exc = exc
+                text = str(exc)
+                low = text.lower()
+                if ("登录" in text or "login" in low or "990001" in text or
+                        "password" in low or "提取码" in text or "recvcode" in low):
+                    raise RuntimeError(
+                        "分享需要提取码才能免登录访问，请在“分享密码 / 接收码”里填写提取码"
+                        "（或使用带 ?password= 的完整分享链接）。原始错误：%s" % text
+                    ) from exc
+                retryable = any(marker in low for marker in _RETRYABLE_ERRORS)
+                if retryable and attempt < _MAX_RETRIES - 1:
+                    time.sleep(min(2 ** attempt, 8) + random.uniform(0, 1))
+                    continue
+                raise RuntimeError("枚举分享文件失败：%s" % text) from exc
+        raise RuntimeError("枚举分享文件失败：%s" % last_exc)
 
     def _report_progress(self, dirs_done: int, files_found: int) -> None:
         if not self.progress or dirs_done - self._progress_mark < 25:

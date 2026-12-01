@@ -172,9 +172,9 @@ class TestP115ShareSource(unittest.TestCase):
                           min_video_size_mb=0)
         tree = {0: [
             {"id": 100 + i, "name": "D%03d" % i, "is_dir": True, "size": 0}
-            for i in range(250)
+            for i in range(500)
         ]}
-        for i in range(250):
+        for i in range(500):
             tree[100 + i] = []
 
         def iterdir(client, share_code, receive_code, cid=0, app="web", **kwargs):
@@ -194,7 +194,36 @@ class TestP115ShareSource(unittest.TestCase):
              "p115client.util": fake_util},
         ), mock.patch("share_organizer.share_source.time.sleep") as slept:
             self.assertEqual(src.enumerate(), [])
-        self.assertEqual(slept.call_count, 30)
+        self.assertEqual(slept.call_count, 120)
+
+    def test_transient_http_405_is_retried(self):
+        cfg = ShareConfig(code="abc123", password="pw", api_interval=0,
+                          min_video_size_mb=0)
+        attempts = []
+
+        def iterdir(client, share_code, receive_code, cid=0, app="web", **kwargs):
+            attempts.append(cid)
+            if len(attempts) < 3:
+                raise OSError("HTTP Error 405: Method Not Allowed")
+            return [{"id": 1, "name": "Movie.2024.mp4", "is_dir": False,
+                     "size": 1000, "pickcode": "pc1"}]
+
+        src = P115ShareSource(cfg)
+        fake_tool = mock.MagicMock()
+        fake_tool.share_iterdir.side_effect = iterdir
+        fake_util = mock.MagicMock()
+        fake_util.share_extract_payload.return_value = {
+            "share_code": "abc123", "receive_code": "pw",
+        }
+        with mock.patch.dict(
+            sys.modules,
+            {"p115client": mock.MagicMock(), "p115client.tool": fake_tool,
+             "p115client.util": fake_util},
+        ), mock.patch("share_organizer.share_source.time.sleep") as slept:
+            files = src.enumerate()
+        self.assertEqual(len(files), 1)
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(slept.call_count, 2)
 
 
 class TestExtractShareInputs(unittest.TestCase):
