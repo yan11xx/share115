@@ -87,12 +87,14 @@ def pick_best(results: list[dict[str, Any]], title: str, year: str | None, media
         title_score = 0.0
         if wanted and candidate:
             if candidate == wanted:
-                title_score = 5.0
+                title_score = 8.0
             elif wanted in candidate or candidate in wanted:
+                # "Making The Matrix" must not outrank the film itself,
+                # whose localized title differs but original title matches.
                 title_score = 3.0
         if title_score == 0.0 and wanted and original:
             if original == wanted:
-                title_score = 2.5
+                title_score = 6.0
             elif wanted in original or original in wanted:
                 title_score = 2.0
         date = str(item.get("release_date") or item.get("first_air_date") or "")

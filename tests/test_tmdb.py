@@ -59,6 +59,21 @@ class TestPickBest(unittest.TestCase):
     def test_no_match_returns_none(self):
         self.assertIsNone(pick_best([{"id": 9, "title": "完全无关", "media_type": "movie"}], "流浪地球", "2019", None))
 
+    def test_exact_original_title_beats_extended_title(self):
+        # Chinese TMDB result for The Matrix is 黑客帝国; a same-year making-of
+        # whose title contains the query must not win over the real film.
+        results = [
+            {"id": 684431, "title": 'Making "The Matrix"',
+             "original_title": 'Making "The Matrix"',
+             "release_date": "1999-09-21", "media_type": "movie",
+             "popularity": 300},
+            {"id": 603, "title": "黑客帝国", "original_title": "The Matrix",
+             "release_date": "1999-03-31", "media_type": "movie",
+             "popularity": 250},
+        ]
+        hit = pick_best(results, "The Matrix", "1999", "movie")
+        self.assertEqual(hit["id"], 603)
+
 
 class TestTmdbRecognition(unittest.TestCase):
     def setUp(self):
