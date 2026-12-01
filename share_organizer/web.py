@@ -60,7 +60,7 @@ from .models import STATUS_FAILED
 from .organizer import Organizer, _share_url
 from .settings import ConfigStore
 from . import share_check, playback
-from .share_source import JsonShareSource, P115ShareSource
+from .share_source import JsonShareSource, P115ShareSource, extract_share_inputs
 from .share_login import APP_CHOICES, DEFAULT_APP, STATUS_LOGGED_IN, ShareLogin
 from .tmdb import TmdbClient, build_opener
 from .washing import (
@@ -808,6 +808,7 @@ class WebApp:
     def start_job(
         self, apply: bool, json_path: str = "", links: list[str] | None = None,
         force: bool = False, password: str = "",
+        ignored: list[str] | None = None,
     ) -> str:
         job_id = uuid.uuid4().hex[:8]
         job: dict[str, Any] = {
@@ -817,6 +818,7 @@ class WebApp:
             "force": bool(force),
             "password": str(password or ""),
             "links": [str(x).strip() for x in (links or []) if str(x).strip()],
+            "ignored": [str(x).strip() for x in (ignored or []) if str(x).strip()],
             "log": [],
             "report": None,
             "error": "",
@@ -907,6 +909,16 @@ class WebApp:
                 seen_targets.add(key)
                 unique_targets.append(target)
             targets = unique_targets
+
+            ignored = [str(x).strip() for x in (job.get("ignored") or []) if str(x).strip()]
+            if ignored:
+                preview = "；".join(ignored[:5])
+                if len(ignored) > 5:
+                    preview += "；…"
+                self._log(job, "已忽略 %d 行非分享内容：%s" % (len(ignored), preview))
+                self._logger().info(
+                    "整理任务 %s 忽略 %d 行非分享内容", job["id"], len(ignored)
+                )
 
             aggregate = {
                 "total": 0, "success": 0, "unrecognized": 0,
@@ -1635,13 +1647,15 @@ def make_handler(app: WebApp, require_auth: bool = True) -> type[BaseHTTPRequest
                 raw_links = body.get("links") or []
                 if isinstance(raw_links, str):
                     raw_links = re.split(r"[\r\n]+", raw_links)
-                links = [str(x).strip() for x in raw_links if str(x).strip()] if isinstance(raw_links, list) else []
+                links, ignored = extract_share_inputs(raw_links) if isinstance(raw_links, list) else ([], [])
                 force = bool(body.get("force", False))
                 password = str(body.get("password") or "")
                 if not links and not json_path:
                     return self._send(400, {"error": "请填写分享链接或文件清单 JSON 路径"})
                 return self._send(200, {
-                    "job_id": app.start_job(apply, json_path, links, force, password)
+                    "job_id": app.start_job(
+                        apply, json_path, links, force, password, ignored=ignored
+                    )
                 })
             if route == "/api/sync/history/check-all":
                 return self._send(200, {

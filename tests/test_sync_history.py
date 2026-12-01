@@ -155,7 +155,7 @@ class TestSyncHistoryWeb(unittest.TestCase):
         with mock.patch("share_organizer.web.P115ShareSource", FakeSource):
             status, started = self._post(
                 "/api/organize",
-                {"apply": False, "links": ["link-one", "link-two"]},
+                {"apply": False, "links": ["abc123", "def456"]},
             )
             self.assertEqual(status, 200)
             job_id = started["job_id"]
@@ -170,7 +170,7 @@ class TestSyncHistoryWeb(unittest.TestCase):
         _, history = self._get_json("/api/sync/history")
         self.assertEqual(history["total"], 2)
         urls = {row["share_url"] for row in history["items"]}
-        self.assertEqual(urls, {"link-one", "link-two"})
+        self.assertEqual(urls, {"abc123", "def456"})
         from share_organizer.web import WebApp
         for row in history["items"]:
             expected = WebApp._derive_sync_status({

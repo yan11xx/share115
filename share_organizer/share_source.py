@@ -7,11 +7,58 @@ fixture source is kept for offline tests.
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Iterable
 
 from .config import ShareConfig
 from .models import ShareFile
+
+# 115 share links pasted from the app usually come with a title, an access-code
+# line and an "open in app" instruction. Only the URL / bare share code is a
+# usable target; everything else would be sent to 115 as a share_code and fail
+# with errno 990002 (参数错误).
+_SHARE_URL_RE = re.compile(
+    r"https?://[^\s<>\"'，。！？；：、（）()\[\]【】]+/s/[A-Za-z0-9]+(?:\?[^\s<>\"'，。！？；：、（）()\[\]【】]+)?",
+    re.I,
+)
+_LABELED_CODE_RE = re.compile(
+    r"(?:分享码|share[_\s-]?code)\s*[:：]\s*([A-Za-z0-9]{3,40})", re.I
+)
+_BARE_CODE_RE = re.compile(r"(?=.*[A-Za-z])[A-Za-z0-9]{3,40}")
+
+
+def extract_share_inputs(values: Iterable[object]) -> tuple[list[str], list[str]]:
+    """Split pasted share text into usable links/codes and ignored lines.
+
+    A line containing a full ``/s/`` URL yields that URL (query kept); a bare
+    alphanumeric share code with at least one letter is also accepted. Title,
+    access-code labels and app instructions are returned as ``ignored`` so the
+    caller can report them instead of asking 115 to enumerate nonsense.
+    """
+    links: list[str] = []
+    ignored: list[str] = []
+    for raw in values or []:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        urls = [
+            match.group(0).rstrip(".,;:!?")
+            for match in _SHARE_URL_RE.finditer(text)
+        ]
+        if urls:
+            links.extend(urls)
+            continue
+        labeled = _LABELED_CODE_RE.search(text)
+        if labeled:
+            links.append(labeled.group(1))
+            continue
+        token = text.strip("`\"'“”‘’ ")
+        if _BARE_CODE_RE.fullmatch(token):
+            links.append(token)
+        else:
+            ignored.append(text)
+    return links, ignored
 
 
 class ShareSource:

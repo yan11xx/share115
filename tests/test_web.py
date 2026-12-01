@@ -136,6 +136,26 @@ class TestWebConsole(unittest.TestCase):
         _, events = self._get_json("/api/records/%d/events" % rid)
         self.assertTrue(any(e["event_type"] == "correct" for e in events))
 
+    def test_organize_input_ignores_non_share_lines(self):
+        from unittest import mock
+        pasted = "\n".join([
+            "20261128分享电影",
+            "https://115.com/s/swftg3z33tk?password=1128",
+            "访问码：1128",
+            "复制这段内容，可在115生活App中直接打开！",
+        ])
+        with mock.patch.object(self.app, "start_job", return_value="testjob") as started:
+            status, data = self._post("/api/organize", {
+                "apply": False, "links": pasted,
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["job_id"], "testjob")
+        self.assertEqual(
+            started.call_args.args[2],
+            ["https://115.com/s/swftg3z33tk?password=1128"],
+        )
+        self.assertEqual(len(started.call_args.kwargs["ignored"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

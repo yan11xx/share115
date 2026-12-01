@@ -8,6 +8,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -173,11 +174,19 @@ class TestWebSocketTunnel(unittest.TestCase):
             response = b""
             while b"\r\n\r\n" not in response:
                 response += sock.recv(4096)
-            self.assertIn(b"101 Switching Protocols", response)
-            self.assertIn(b"Upgrade: websocket", response)
+            head, sep, early = response.partition(b"\r\n\r\n")
+            headers = head + sep
+            self.assertIn(b"101 Switching Protocols", headers)
+            self.assertIn(b"Upgrade: websocket", headers)
             # Send a raw payload and expect the upstream PONG echoed through.
+            # The upstream may send PONG in the same packet as the handshake,
+            # so keep any bytes read past the header delimiter.
             sock.sendall(b"PING")
-            data = sock.recv(64)
+            data = early
+            deadline = time.time() + 2
+            while b"PONG" not in data and time.time() < deadline:
+                sock.settimeout(max(0.1, deadline - time.time()))
+                data += sock.recv(64)
             self.assertIn(b"PONG", data)
             sock.close()
         finally:

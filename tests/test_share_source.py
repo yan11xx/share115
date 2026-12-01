@@ -9,7 +9,9 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from share_organizer.config import ShareConfig  # noqa: E402
-from share_organizer.share_source import P115ShareSource  # noqa: E402
+from share_organizer.share_source import (  # noqa: E402
+    P115ShareSource, extract_share_inputs,
+)
 
 
 class TestP115ShareSource(unittest.TestCase):
@@ -114,6 +116,34 @@ class TestP115ShareSource(unittest.TestCase):
         ):
             payload = src._payload()
         self.assertEqual(payload["receive_code"], "pw123")
+
+
+class TestExtractShareInputs(unittest.TestCase):
+    def test_pasted_app_text_only_keeps_url(self):
+        raw = [
+            "20261128分享电影",
+            "https://115.com/s/swftg3z33tk?password=1128",
+            "访问码：1128",
+            "复制这段内容，可在115生活App中直接打开！",
+        ]
+        links, ignored = extract_share_inputs(raw)
+        self.assertEqual(links, ["https://115.com/s/swftg3z33tk?password=1128"])
+        self.assertEqual(len(ignored), 3)
+        self.assertIn("访问码：1128", ignored)
+
+    def test_bare_code_labeled_code_and_pure_digits(self):
+        links, ignored = extract_share_inputs([
+            "swftg3z33tk", "1128", "分享码：abc123",
+        ])
+        self.assertEqual(links, ["swftg3z33tk", "abc123"])
+        self.assertEqual(ignored, ["1128"])
+
+    def test_url_embedded_in_text(self):
+        links, ignored = extract_share_inputs(
+            ["标题 https://115.com/s/abc123?password=pw 结束"]
+        )
+        self.assertEqual(links, ["https://115.com/s/abc123?password=pw"])
+        self.assertEqual(ignored, [])
 
 
 if __name__ == "__main__":
