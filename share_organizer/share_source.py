@@ -206,16 +206,20 @@ class P115ShareSource(ShareSource):
         # 若输入是纯码未带提取码，使用统一提取码配置，保证 /s 三段齐全
         if not receive_code:
             receive_code = (self.config.password or "").strip()
-        # 登录态枚举才能拿到 pick_code（生成可播放 strm 必需）。
-        # 若未配置 Cookie，回退免登录枚举，但生成 strm 时会因缺 pick_code 而报错。
-        client = None
+        # 115 的 share/snap 接口带登录态 Cookie 时会稳定返回 HTTP 405，
+        # 而匿名请求同一分享正常。因此枚举永远走匿名（client=None）；
+        # Cookie 只用来从 file_id 本地推算 pick_code（to_pickcode 不联网）。
         cookie = (self.config.cookie or "").strip()
+        pickcode_client = None
         if cookie:
             try:
-                client = P115Client(cookie)
+                pickcode_client = P115Client(cookie)
             except Exception as exc:
                 raise RuntimeError("115 Cookie 无效，请在「115 账号」页重新登录授权：%s" % exc) from exc
-        files = list(self._walk(share_iterdir, share_code, receive_code, client=client))
+        files = list(self._walk(
+            share_iterdir, share_code, receive_code,
+            client=None, pickcode_client=pickcode_client,
+        ))
         return files
 
     def _fetch_nodes(
@@ -267,7 +271,7 @@ class P115ShareSource(ShareSource):
 
     def _walk(
         self, share_iterdir: object, share_code: str, receive_code: str,
-        client: object = None,
+        client: object = None, pickcode_client: object = None,
     ) -> Iterable[ShareFile]:
         # Each element: (cid, display path). cid=0 is the share root.
         stack: list[tuple[int, str]] = [(0, "/")]
@@ -332,9 +336,9 @@ class P115ShareSource(ShareSource):
                     # 但提取码可从 file_id 用登录用户的 stable_point 无损推算。
                     # /d 路由的图片/字幕也需要 pick_code；/s 路由只靠三段 ID。
                     needs_pickcode = suffix_group == "video" or str(self.config.strm_route).strip("/").lower() == "d"
-                    if not pick_code and fid and client is not None and needs_pickcode:
+                    if not pick_code and fid and pickcode_client is not None and needs_pickcode:
                         try:
-                            pick_code = str(client.to_pickcode(fid) or "")
+                            pick_code = str(pickcode_client.to_pickcode(fid) or "")
                         except Exception:
                             pick_code = ""
                     files_found += 1

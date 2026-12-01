@@ -69,7 +69,8 @@ class TestP115ShareSource(unittest.TestCase):
         self.assertEqual(files[1].path, "/Season 01")
 
     def test_logged_in_enumeration_computes_pickcode_from_id(self):
-        """115 share API omits pick_code; login client derives it from file id."""
+        """Enumeration stays anonymous (cookie would make share/snap return 405);
+        the cookie is used only to derive pick_code locally from the file id."""
         cfg = ShareConfig(
             code="https://115.com/s/abc123?password=f7ak",
             password="", api_interval=0, min_video_size_mb=0, cookie="fake-cookie",
@@ -80,6 +81,7 @@ class TestP115ShareSource(unittest.TestCase):
                      "size": 2000, "sha1": "s9"}]}
 
         def iterdir(client, share_code, receive_code, cid=0, app="web", **kwargs):
+            self.assertIsNone(client, "share/snap must be called without the cookie")
             for node in tree.get(cid, []):
                 yield dict(node)
 
@@ -101,6 +103,7 @@ class TestP115ShareSource(unittest.TestCase):
 
         self.assertEqual(len(files), 1)
         self.assertEqual(files[0].pick_code, "derived_pc")
+        fake_client_cls.assert_called_once_with("fake-cookie")
         fake_client_cls.return_value.to_pickcode.assert_called_with("9876543210")
 
     def test_empty_code_raises_clear_error(self):
