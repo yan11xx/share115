@@ -1,6 +1,7 @@
 """TMDB-first recognition tests. No network access required."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -156,6 +157,20 @@ class TestTmdbClientCache(unittest.TestCase):
         first._save_cache()
         second = TmdbClient(cfg)
         self.assertEqual(second._cache["movie:1726:zh-CN"]["id"], 1726)
+
+    def test_cache_save_is_atomic(self):
+        """Target file must always be a complete JSON; no leftover tmp files."""
+        directory = tempfile.mkdtemp()
+        path = os.path.join(directory, "tmdb.json")
+        cfg = RecognizeConfig(mode="tmdb", tmdb_api_key="dummy", tmdb_cache_path=path)
+        client = TmdbClient(cfg)
+        for i in range(20):
+            client._cache["movie:%d:zh-CN" % i] = {"id": i, "_ts": i}
+            client._save_cache()
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(len(json.load(handle)), i + 1)
+        leftovers = [n for n in os.listdir(directory) if n.startswith(".tmdb_cache_")]
+        self.assertEqual(leftovers, [])
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ import os
 import re
 import urllib.parse
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Callable
 
 from . import media_file, naming
 from .classifier import category_dir, classify
@@ -89,12 +89,16 @@ class Organizer:
     def __init__(
         self, config: AppConfig, store: RecordStore | None = None,
         recognizer: Recognizer | None = None, skip_existing: bool = True,
+        progress: Callable[[str], None] | None = None,
     ):
         self.config = config
         self.store = store or RecordStore(config.db_path)
         self.recognizer = recognizer or Recognizer(config.recognize, proxy=config.proxy)
         # Cross-batch guard: a file that already produced a strm is skipped.
         self.skip_existing = skip_existing
+        # Optional progress callback, used by the web job log so a long TMDB
+        # recognition pass shows activity instead of looking like a hung job.
+        self.progress = progress
         # Cache of share enumerations used to backfill pick_code on old records.
         self._pick_lookup: dict[str, dict[str, Any]] = {}
 
@@ -202,7 +206,8 @@ class Organizer:
     def plan(self, files: list[ShareFile]) -> list[dict[str, Any]]:
         """Build and return an actionable plan without writing anything."""
         planned: list[dict[str, Any]] = []
-        for file in files:
+        total = len(files)
+        for index, file in enumerate(files, 1):
             info = self.recognizer.recognize(file)
             category = classify(self.policy or {}, info) if self.policy else None
             planned.append({
@@ -210,6 +215,14 @@ class Organizer:
                 "info": info,
                 "category": category or {},
             })
+            if self.progress and (index % 100 == 0 or index == total):
+                try:
+                    self.progress("TMDB 识别进度：%d/%d，命中 %d 个…" % (
+                        index, total,
+                        sum(1 for p in planned if self.recognizer.is_recognized(p["info"])),
+                    ))
+                except Exception:
+                    pass
 
         # washing: only among recognized candidates
         candidates = [

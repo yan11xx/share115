@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -150,16 +151,31 @@ class TmdbClient:
     def _save_cache(self) -> None:
         if not self.cache_path:
             return
+        tmp_path = ""
         try:
-            os.makedirs(os.path.dirname(self.cache_path) or ".", exist_ok=True)
+            directory = os.path.dirname(self.cache_path) or "."
+            os.makedirs(directory, exist_ok=True)
             # keep the cache from growing without bound
             if len(self._cache) > 5000:
                 items = sorted(self._cache.items(), key=lambda kv: kv[1].get("_ts", 0), reverse=True)[:2500]
                 self._cache = dict(items)
-            with open(self.cache_path, "w", encoding="utf-8") as handle:
+            # Atomic write: another process reading the cache (or a second
+            # TmdbClient instance) must never observe a half-written JSON file.
+            # Writing in place used to corrupt the cache when a long job kept
+            # saving while another process read the same file.
+            fd, tmp_path = tempfile.mkstemp(
+                prefix=".tmdb_cache_", suffix=".tmp", dir=directory
+            )
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(self._cache, handle, ensure_ascii=False)
+            os.replace(tmp_path, self.cache_path)
+            tmp_path = ""
         except Exception:
-            pass
+            if tmp_path:
+                try:
+                    os.unlink(tmp_path)
+                except Exception:
+                    pass
 
     def _request(self, path: str, params: dict[str, Any]) -> dict[str, Any] | None:
         query = dict(params)

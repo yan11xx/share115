@@ -1077,8 +1077,14 @@ class WebApp:
                             )
                             continue
                     self._log(job, "  TMDB 识别与整理开始…")
+
+                    def on_recognize(text: str) -> None:
+                        self._log(job, "  " + text)
+                        self._logger().info("整理任务 %s %s", job["id"], text)
+
                     report = Organizer(
-                        run_cfg, self.store, skip_existing=not job.get("force")
+                        run_cfg, self.store, skip_existing=not job.get("force"),
+                        progress=on_recognize,
                     ).run(files)
                     data = report.as_dict()
                     self.store.finish_sync(
