@@ -191,12 +191,14 @@ class Recognizer:
         else:
             info.media_type = "movie"
 
-        # year: prefer bracketed/parenthesised year, then a plain 19xx/20xx
-        year_match = re.search(r"[\[\(（{]\s*((?:19|20)\d{2})\s*[\]\)）}]", stem)
-        if not year_match:
-            year_match = re.search(r"\b((?:19|20)\d{2})\b", stem)
-        if year_match:
-            info.year = year_match.group(1)
+        # year: prefer bracketed/parenthesised year, then a plain 19xx/20xx.
+        # A title can itself be a year (1917, 2012); when another 19xx/20xx
+        # follows it, that later one is the release year. Take the last hit
+        # instead of the first so "12.1917.2019" does not become a 1917 film.
+        bracketed = re.findall(r"[\[\(（{]\s*((?:19|20)\d{2})\s*[\]\)）}]", stem)
+        plain = re.findall(r"(?<!\d)((?:19|20)\d{2})(?!\d)", stem)
+        year_candidates = bracketed or plain
+        info.year = year_candidates[-1] if year_candidates else ""
 
         # title: strip common tags then take the leading segment
         title_part = stem
@@ -215,6 +217,12 @@ class Recognizer:
             idx = stem.find(info.year)
             if idx > 0:
                 title_part = stem[:idx]
+            else:
+                # A year-like token at position 0 is the title itself
+                # (e.g. 1917.mkv), not a release year: keep just that token
+                # and drop the quality tags that follow it.
+                title_part = stem[:len(info.year)]
+                info.year = ""
         # year is metadata, never part of the title handed to TMDB
         if info.year:
             title_part = re.sub(r"\b%s\b" % re.escape(info.year), " ", title_part)
@@ -395,6 +403,22 @@ class Recognizer:
         match = re.search(r"[Ee](\d{1,4})(?!\d)", stem)
         return int(match.group(1)) if match else None
 
+    # A leading 1-3 digit token separated by dots/spaces is often a batch
+    # index added by the sharer ("01.The.Matrix.1999", "12.张三.2018").
+    # Strip it only as a TMDB fallback: real titles such as "12 Strong",
+    # "127 Hours" or "300" must match their unmodified query first.
+    NUMERIC_PREFIX_RE = re.compile(r"^\s*\d{1,3}[.\s_\-]+(?=\S)")
+
+    @classmethod
+    def _title_candidates(cls, title: str) -> list[str]:
+        candidates = [title]
+        match = cls.NUMERIC_PREFIX_RE.match(title or "")
+        if match:
+            stripped = re.sub(r"\s+", " ", title[match.end():]).strip(" .-_")
+            if len(stripped) >= 2 and stripped.lower() != (title or "").lower():
+                candidates.append(stripped)
+        return list(dict.fromkeys(candidates))
+
     def _identify_tmdb(self, info: MediaInfo) -> None:
         if self.tmdb is None:
             info.recognize_error = "TMDB 未配置：请填写 tmdb_api_key 或 tmdb_bearer_token"
@@ -404,7 +428,12 @@ class Recognizer:
         if info.tmdb_id:
             details = self.tmdb.details(info.tmdb_id, info.media_type)
         if not details:
-            details = self.tmdb.search_best(info.title, info.year, info.media_type)
+            for index, title in enumerate(self._title_candidates(info.title)):
+                details = self.tmdb.search_best(title, info.year, info.media_type)
+                if details:
+                    if index:
+                        info.recognize_hint = "stripped_numeric_prefix"
+                    break
         if not details:
             info.recognize_error = "TMDB 未返回匹配结果"
             info.recognize_source = "filename"
