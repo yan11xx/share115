@@ -13,6 +13,8 @@ RUN pip install --no-cache-dir --timeout 120 --retries 5 --index-url "$PIP_INDEX
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
+# Logs and scheduled tasks use Beijing time (UTC+8) by default.
+ENV TZ=Asia/Shanghai
 
 VOLUME ["/app/data"]
 
