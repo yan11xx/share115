@@ -119,6 +119,7 @@ def pick_best(results: list[dict[str, Any]], title: str, year: str | None, media
 class TmdbClient:
     def __init__(self, config: RecognizeConfig, proxy: ProxyConfig | None = None):
         self.domain = config.tmdb_api_domain.rstrip("/")
+        self.img_domain = config.tmdb_img_domain.rstrip("/")
         self.language = config.tmdb_language
         self.api_key = config.tmdb_api_key
         self.bearer_token = config.tmdb_bearer_token
@@ -204,6 +205,24 @@ class TmdbClient:
                 self._save_cache()
                 return data
         return None
+
+    def fetch_image(self, path: str, size: str = "w500") -> bytes | None:
+        """Download a TMDB poster through the same scoped proxy as the API."""
+        path = str(path or "").strip()
+        if not path.startswith("/"):
+            return None
+        url = "%s/t/p/%s%s" % (self.img_domain, size, path)
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "share-organizer/1.0"}
+        )
+        try:
+            with self._opener.open(request, timeout=self.timeout) as response:
+                if not str(response.headers.get("Content-Type") or "").startswith("image/"):
+                    return None
+                data = response.read(5 * 1024 * 1024 + 1)
+        except Exception:
+            return None
+        return data if data and len(data) <= 5 * 1024 * 1024 else None
 
     def search(
         self,

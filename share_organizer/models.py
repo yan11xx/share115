@@ -93,6 +93,8 @@ class ShareFile:
     sha1: str = ""
     share_code: str = ""     # share-direct /s route: share code
     receive_code: str = ""   # share-direct /s route: password / receive code
+    # video | image | data. Old callers without this field are treated as video.
+    suffix_group: str = "video"
 
 
 @dataclass

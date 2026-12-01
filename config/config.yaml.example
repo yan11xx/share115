@@ -10,8 +10,10 @@ share:
   # strm 写入目录（映射到 Emby 媒体库）
   local_path: /media/share
   video_suffix: [mp4, mkv, ts, avi, iso]
+  # 勾选/填写后，分享内同名图片会下载到 strm 同目录，保留原文件名；留空数组禁用
   image_suffix: [jpg, png, webp]
-  data_suffix: [srt, ass, ssa, nfo]
+  # 字幕/nfo 等数据文件也会下载，并用 strm 的文件名重命名；留空数组禁用
+  data_suffix: [srt, ass, ssa, nfo, lrc]
   min_video_size_mb: 0
   api_interval: 1.0
   strm_base_url: ""

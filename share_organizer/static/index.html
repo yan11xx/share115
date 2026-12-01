@@ -354,7 +354,7 @@
     <div class="stack">
       <section class="card">
         <h2>strm 输出设置</h2>
-        <p class="sub">分享链接与提取码统一在「执行整理」中填写；这里只配置 strm 输出与文件筛选，保存后写入数据库</p>
+        <p class="sub">分享链接与提取码统一在「执行整理」中填写；这里只配置 strm 输出与文件筛选，保存后写入数据库。填写图片/数据后缀后，分享内同名图片与字幕会下载到 strm 同目录：图片保留原名，字幕/nfo 使用 strm 文件名。</p>
         <div class="sec-title">strm 输出</div>
         <div class="row form-3">
           <div><label>strm 输出目录</label><input data-key="share.local_path" data-type="str" placeholder="例如 /data/strm"></div>
@@ -362,6 +362,8 @@
           <div><label>302 路由（/s 分享直连，免登录；/d 账号直连需登录）</label><input data-key="share.strm_route" data-type="str" placeholder="/s 或 /d"></div>
           <div><label>最小视频体积 MB</label><input data-key="share.min_video_size_mb" data-type="num"></div>
           <div><label>视频后缀（逗号分隔）</label><input data-key="share.video_suffix" data-type="list"></div>
+          <div><label>媒体图片后缀（逗号分隔，留空不下载）</label><input data-key="share.image_suffix" data-type="list" title="分享内同名的图片会下载到 strm 同目录，保留原文件名"></div>
+          <div><label>媒体数据后缀（字幕/nfo，逗号分隔，留空不下载）</label><input data-key="share.data_suffix" data-type="list" title="分享内同名的字幕/nfo 会下载到 strm 同目录，并使用 strm 的文件名"></div>
           <div><label>接口间隔（秒）</label><input data-key="share.api_interval" data-type="num"></div>
         </div>
         <label class="check"><input type="checkbox" data-key="share.keep_suffix" data-type="bool"> 保留原文件后缀</label>

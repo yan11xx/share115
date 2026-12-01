@@ -61,6 +61,18 @@ def extract_share_inputs(values: Iterable[object]) -> tuple[list[str], list[str]
     return links, ignored
 
 
+def file_suffix_group(config: ShareConfig, name: str) -> tuple[str, str]:
+    """Return (group, ext) for a share file name; ext is lowercase, no dot."""
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext and ext in config.video_suffix:
+        return "video", ext
+    if ext and ext in config.image_suffix:
+        return "image", ext
+    if ext and ext in config.data_suffix:
+        return "data", ext
+    return "other", ext
+
+
 class ShareSource:
     def __init__(self, config: ShareConfig):
         self.config = config
@@ -90,17 +102,13 @@ class JsonShareSource(ShareSource):
         files: list[ShareFile] = []
         for item in data:
             name = item.get("name") or ""
-            ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-            if item.get("is_dir") or not ext:
+            if item.get("is_dir"):
                 continue
-            suffix_group = "video" if ext in self.config.video_suffix else (
-                "image" if ext in self.config.image_suffix else (
-                    "data" if ext in self.config.data_suffix else "other"
-                )
-            )
-            if suffix_group == "other":
+            suffix_group, ext = file_suffix_group(self.config, name)
+            if not ext or suffix_group == "other":
                 continue
-            if (item.get("size") or 0) < self.config.min_video_size_mb * 1024 * 1024:
+            if (suffix_group == "video" and
+                    (item.get("size") or 0) < self.config.min_video_size_mb * 1024 * 1024):
                 continue
             files.append(
                 ShareFile(
@@ -114,6 +122,7 @@ class JsonShareSource(ShareSource):
                     sha1=str(item.get("sha1") or ""),
                     share_code=str(item.get("share_code") or share_code),
                     receive_code=str(item.get("receive_code") or item.get("password") or receive_code),
+                    suffix_group=suffix_group,
                 )
             )
         return files
@@ -222,19 +231,21 @@ class P115ShareSource(ShareSource):
                         stack.append((int(fid), path.rstrip("/") + "/" + name))
                     continue
 
-                ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-                if ext not in self.config.video_suffix:
+                suffix_group, ext = file_suffix_group(self.config, name)
+                if not ext or suffix_group == "other":
                     continue
                 size = int(node.get("size") or 0)
-                if size < min_size:
+                # 最小体积只约束视频；图片/字幕文件本来就很小。
+                if suffix_group == "video" and size < min_size:
                     continue
                 pick_code = str(
                     node.get("pick_code") or node.get("pickcode") or node.get("pc") or ""
                 )
                 # 115 的分享枚举接口不返回 pick_code 字段（只有 id/sha1/pick_expire），
                 # 但提取码可从 file_id 用登录用户的 stable_point 无损推算。
-                # 用登录态 client 计算，保证新同步的记录直接带可播放提取码。
-                if not pick_code and fid and client is not None:
+                # /d 路由的图片/字幕也需要 pick_code；/s 路由只靠三段 ID。
+                needs_pickcode = suffix_group == "video" or str(self.config.strm_route).strip("/").lower() == "d"
+                if not pick_code and fid and client is not None and needs_pickcode:
                     try:
                         pick_code = str(client.to_pickcode(fid) or "")
                     except Exception:
@@ -248,6 +259,7 @@ class P115ShareSource(ShareSource):
                     sha1=str(node.get("sha1") or ""),
                     share_code=share_code,
                     receive_code=receive_code,
+                    suffix_group=suffix_group,
                 )
 
             if self.config.api_interval > 0:

@@ -60,7 +60,10 @@ class TestP115ShareSource(unittest.TestCase):
             files = src.enumerate()
 
         names = [f.name for f in files]
-        self.assertEqual(names, ["Movie.2024.1080p.mp4", "Show.S01E01.mkv"])
+        self.assertEqual(names, [
+            "Movie.2024.1080p.mp4", "Show.S01E01.mkv", "Show.S01E01.srt",
+        ])
+        self.assertEqual([f.suffix_group for f in files], ["video", "video", "data"])
         self.assertTrue(all(f.pick_code for f in files))
         self.assertEqual(files[1].path, "/Season 01")
 

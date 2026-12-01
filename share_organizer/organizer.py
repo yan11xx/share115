@@ -13,7 +13,7 @@ import urllib.parse
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from . import naming
+from . import media_file, naming
 from .classifier import category_dir, classify
 from .config import AppConfig
 from .db import RecordStore
@@ -67,6 +67,8 @@ class OrganizeReport:
     unqualified: int = 0
     failed: int = 0
     strm_created: int = 0
+    media_downloaded: int = 0
+    media_failed: int = 0
     records: list[dict[str, Any]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
@@ -77,6 +79,8 @@ class OrganizeReport:
             "unqualified": self.unqualified,
             "failed": self.failed,
             "strm_created": self.strm_created,
+            "media_downloaded": self.media_downloaded,
+            "media_failed": self.media_failed,
             "records": self.records,
         }
 
@@ -229,14 +233,45 @@ class Organizer:
             item["wash_reason"] = wash_reasons.get(fid, "")
         return planned
 
+    def _sync_companions(
+        self, video: ShareFile, strm_path: str, companions: list[ShareFile],
+        record: OrganizeRecord, report: OrganizeReport,
+    ) -> None:
+        """Save companion pictures/subtitles next to the generated strm."""
+        if not companions:
+            return
+        if self.config.dry_run:
+            record.reason += "；预览同步 %d 个图片/数据文件" % len(companions)
+            return
+        done = 0
+        errors: list[str] = []
+        for companion in companions:
+            try:
+                target = media_file.companion_target(companion, video, strm_path)
+                if os.path.exists(target) and os.path.getsize(target) > 0:
+                    done += 1
+                    continue
+                media_file.download_media_file(self.config.share, companion, target)
+                done += 1
+            except Exception as exc:
+                errors.append("%s：%s" % (companion.name, str(exc)[:120]))
+        report.media_downloaded += done
+        report.media_failed += len(errors)
+        record.reason += "；伴生文件已下载 %d 个" % done
+        if errors:
+            record.reason += "（失败 %d：%s）" % (
+                len(errors), "、".join(errors[:2])[:180]
+            )
+
     def run(self, files: list[ShareFile], persist: bool = True) -> OrganizeReport:
-        report = OrganizeReport(total=len(files))
+        videos = [file for file in files if media_file.is_video(file)]
+        report = OrganizeReport(total=len(videos))
         existing_ids = (
             self.store.synced_file_ids()
             if self.skip_existing and hasattr(self.store, "synced_file_ids")
             else set()
         )
-        planned = self.plan(files)
+        planned = self.plan(videos)
 
         for item in planned:
             file: ShareFile = item["file"]
@@ -319,6 +354,11 @@ class Organizer:
                             k: getattr(info, k, "") for k in _WASH_INFO_FIELDS
                         },
                     }
+                    self._sync_companions(
+                        file, target,
+                        media_file.companion_files(files, file),
+                        record, report,
+                    )
                     wash_ids = item.get("washout_ids") or []
                     if wash_ids:
                         marked = 0

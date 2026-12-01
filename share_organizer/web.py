@@ -56,6 +56,7 @@ from .auth import SESSION_COOKIE, AuthManager
 from .classifier import category_option_view, validate_category_values
 from .config import AppConfig, config_from_dict, config_to_dict
 from .db import RecordStore
+from .media_file import is_video as is_video_file
 from .models import STATUS_FAILED
 from .organizer import Organizer, _share_url
 from .settings import ConfigStore
@@ -357,15 +358,65 @@ class WebApp:
             payload["Server"] = {"Id": first["server_id"]}
         return payload
 
+    @staticmethod
+    def _emby_tmdb_hint(item: dict[str, Any]) -> dict[str, str]:
+        """Minimal identity used to fall back to a TMDB poster."""
+        kind = str(item.get("Type") or "")
+        media_type = ""
+        if kind in ("Episode", "Series", "Season"):
+            media_type = "tv"
+        elif kind in ("Movie", "Video"):
+            media_type = "movie"
+        year = item.get("ProductionYear")
+        return {
+            "title": str(item.get("SeriesName") or item.get("Name") or "").strip(),
+            "year": str(year).strip() if year else "",
+            "media_type": media_type,
+        }
+
+    def _tmdb_photo(self, hint: dict[str, str]) -> bytes | None:
+        """Last-resort poster when Emby has no usable image for the item."""
+        title = str((hint or {}).get("title") or "").strip()
+        if not title:
+            return None
+        cfg = self.config.recognize
+        if not getattr(cfg, "tmdb_api_key", "") and not getattr(cfg, "tmdb_bearer_token", ""):
+            return None
+        try:
+            client = TmdbClient(cfg, proxy=self.config.proxy)
+            details = client.search_best(
+                title, (hint or {}).get("year") or None,
+                (hint or {}).get("media_type") or None,
+            ) or {}
+            for key in ("poster_path", "backdrop_path"):
+                path = str(details.get(key) or "")
+                image = client.fetch_image(path) if path else None
+                if image:
+                    return image
+        except Exception as exc:
+            self._logger().warning("Emby 通知 TMDB 取图失败：%s", exc)
+        return None
+
     def _send_emby_photo(
         self, cfg: Any, payload: dict[str, Any], caption: str, label: str,
-        source_ip: str = "",
+        source_ip: str = "", tmdb_hint: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Send a photo notification; fall back to plain text when no image."""
         if not caption:
             return {"ok": True, "notified": False, "skipped": True}
         base, api_key = self._emby_media_target_for(payload, source_ip)
         image = notify.fetch_emby_image(payload, base, api_key) if base else None
+        if not image:
+            image = self._tmdb_photo(tmdb_hint or {})
+            if image:
+                self._logger().info("Emby %s已改用 TMDB 海报", label)
+            else:
+                self._logger().warning(
+                    "Emby %s未取到图片（来源 IP=%s，Server.Id=%s），回退文本",
+                    label, source_ip or "-",
+                    str((payload.get("Server") or {}).get("Id") or "-")
+                    if isinstance(payload.get("Server"), dict) else "-",
+                )
         if image:
             result = notify.send_photo(cfg, image, caption, proxy=self.config.proxy)
             if result.get("ok"):
@@ -377,19 +428,29 @@ class WebApp:
         return self._send_emby_notification(cfg, caption, label)
 
     def _flush_emby_ingest(self) -> None:
-        """Send buffered ingest items as one grouped message."""
+        """Send one photo notification per show/movie group in the buffer."""
         with self._lock:
             items = self._ingest_items
             self._ingest_items = []
             self._ingest_timer = None
         if not items:
             return
-        caption = notify.emby_ingest_caption(items)
         source_ip = items[0].get("source_ip", "") if items else ""
-        self._send_emby_photo(
-            self.config.notify, self._ingest_image_payload(items), caption,
-            notify.EMBY_EVENT_LABELS[notify.EMBY_INGEST], source_ip=source_ip,
-        )
+        for group in notify.group_ingest_items(items):
+            caption = notify.emby_ingest_caption_for_group(group)
+            first = group[0] if group else {}
+            hint = {
+                "title": str(first.get("title") or first.get("series") or ""),
+                "year": str(first.get("year") or ""),
+                "media_type": "tv" if first.get("type") == "Episode" else (
+                    "movie" if first.get("type") else ""
+                ),
+            }
+            self._send_emby_photo(
+                self.config.notify, self._ingest_image_payload(group), caption,
+                notify.EMBY_EVENT_LABELS[notify.EMBY_INGEST],
+                source_ip=source_ip, tmdb_hint=hint,
+            )
 
     def queue_emby_ingest(self, item: dict[str, Any]) -> dict[str, Any]:
         """Buffer an ingest event; each new event restarts the quiet window."""
@@ -461,6 +522,14 @@ class WebApp:
             result = self._send_emby_photo(
                 cfg, payload, caption, notify.EMBY_EVENT_LABELS[key],
                 source_ip=source_ip,
+                tmdb_hint=self._emby_tmdb_hint(payload.get("Item") if isinstance(payload.get("Item"), dict) else {}),
+            )
+        elif key == notify.EMBY_DELETE:
+            caption = notify.emby_delete_caption(payload)
+            item = payload.get("Item") if isinstance(payload.get("Item"), dict) else {}
+            result = self._send_emby_photo(
+                cfg, payload, caption, notify.EMBY_EVENT_LABELS[key],
+                source_ip=source_ip, tmdb_hint=self._emby_tmdb_hint(item),
             )
         else:
             text = notify.emby_event_text(payload)
@@ -923,6 +992,7 @@ class WebApp:
             aggregate = {
                 "total": 0, "success": 0, "unrecognized": 0,
                 "unqualified": 0, "failed": 0, "strm_created": 0,
+                "media_downloaded": 0, "media_failed": 0,
             }
             total = len(targets)
             for index, (code, jpath) in enumerate(targets, 1):
@@ -938,7 +1008,8 @@ class WebApp:
                     self.store.finish_sync(
                         sync_id, "duplicate",
                         {"total": 0, "success": 0, "unrecognized": 0,
-                         "unqualified": 0, "failed": 0, "strm_created": 0},
+                         "unqualified": 0, "failed": 0, "strm_created": 0,
+                         "media_downloaded": 0, "media_failed": 0},
                         error="该链接已生成过 strm，跳过；如需重跑请勾选强制同步",
                     )
                     self._log(job, "  跳过：该链接已同步过并生成过 strm（强制同步可重跑）")
@@ -960,8 +1031,9 @@ class WebApp:
                         len(files), folder_name or "分享根目录"))
                     # 115 分享过期后枚举 API 仍返回文件列表；必须验证 302 播放链路，
                     # 否则会为一个已失效的分享写出一堆坏 strm。
-                    if job["apply"] and not jpath and files:
-                        dead, detail = share_check.share_is_dead(run_cfg.share, files)
+                    video_files = [f for f in files if is_video_file(f)]
+                    if job["apply"] and not jpath and video_files:
+                        dead, detail = share_check.share_is_dead(run_cfg.share, video_files)
                         if dead:
                             message = (
                                 "分享已失效：枚举仍返回 %d 个文件，但 302 播放链路返回 %s；"
@@ -972,7 +1044,8 @@ class WebApp:
                             self.store.finish_sync(
                                 sync_id, "failed",
                                 {"total": len(files), "success": 0, "unrecognized": 0,
-                                 "unqualified": 0, "failed": 0, "strm_created": 0},
+                                 "unqualified": 0, "failed": 0, "strm_created": 0,
+                         "media_downloaded": 0, "media_failed": 0},
                                 error=message,
                             )
                             continue

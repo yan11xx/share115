@@ -16,7 +16,7 @@ class ShareConfig:
     local_path: str = "./strm"
     video_suffix: list[str] = field(default_factory=lambda: ["mp4", "mkv", "ts", "avi", "iso"])
     image_suffix: list[str] = field(default_factory=lambda: ["jpg", "png", "webp"])
-    data_suffix: list[str] = field(default_factory=lambda: ["srt", "ass", "ssa", "nfo"])
+    data_suffix: list[str] = field(default_factory=lambda: ["srt", "ass", "ssa", "nfo", "lrc"])
     min_video_size_mb: int = 0
     api_interval: float = 1.0
     strm_base_url: str = ""
@@ -144,6 +144,17 @@ def _as_list(value: Any) -> list[str]:
     return [x.strip() for x in str(value).replace(",", "\n").splitlines() if x.strip()]
 
 
+def _as_suffix_list(value: Any, default: list[str]) -> list[str]:
+    """Normalize suffixes; an explicitly empty list disables that group."""
+    if value is None:
+        return list(default)
+    return [
+        item.lstrip(".").lower()
+        for item in _as_list(value)
+        if item.lstrip(".").strip()
+    ]
+
+
 def config_from_dict(raw: dict[str, Any] | None = None) -> AppConfig:
     """Build an AppConfig from a plain dict (used by the web settings form)."""
     raw = raw or {}
@@ -156,9 +167,9 @@ def config_from_dict(raw: dict[str, Any] | None = None) -> AppConfig:
     s.code = str(share.get("code", s.code))
     s.password = str(share.get("password", s.password))
     s.local_path = str(share.get("local_path", s.local_path))
-    s.video_suffix = _as_list(share.get("video_suffix")) or s.video_suffix
-    s.image_suffix = _as_list(share.get("image_suffix")) or s.image_suffix
-    s.data_suffix = _as_list(share.get("data_suffix")) or s.data_suffix
+    s.video_suffix = _as_suffix_list(share.get("video_suffix"), s.video_suffix) or s.video_suffix
+    s.image_suffix = _as_suffix_list(share.get("image_suffix"), s.image_suffix)
+    s.data_suffix = _as_suffix_list(share.get("data_suffix"), s.data_suffix)
     s.min_video_size_mb = int(share.get("min_video_size_mb", 0))
     s.api_interval = float(share.get("api_interval", 1.0))
     s.strm_base_url = str(share.get("strm_base_url", s.strm_base_url)).rstrip("/")

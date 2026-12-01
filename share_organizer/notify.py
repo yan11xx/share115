@@ -9,8 +9,10 @@ from __future__ import annotations
 import html
 import ipaddress
 import json
+import re
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -30,6 +32,45 @@ def _opener(proxy: ProxyConfig | None = None):
     traffic follows only the proxy configured in the web console.
     """
     return build_opener(proxy)
+
+
+def _http_error(exc: Exception) -> str:
+    """Keep Telegram's description, not just 'HTTP Error 400: Bad Request'."""
+    text = str(exc)
+    if not isinstance(exc, urllib.error.HTTPError):
+        return text
+    try:
+        body = exc.read().decode("utf-8", "replace")
+    except Exception:
+        return text
+    if not body:
+        return text
+    try:
+        description = str((json.loads(body) or {}).get("description") or "")
+    except Exception:
+        description = body
+    return f"{text}: {description[:300]}" if description else text
+
+
+def truncate_html(text: str, limit: int) -> str:
+    """Cut an HTML caption without breaking a tag or an entity.
+
+    Telegram rejects a photo when the caption ends in the middle of
+    ``&amp;``/``&quot;`` (or a tag). Batched ingest captions used to be cut at
+    an arbitrary character, which produced HTTP 400 and a text-only fallback.
+    """
+    if not text or len(text) <= limit:
+        return text
+    budget = max(1, limit - 1)
+    cut = text[:budget]
+    entity = re.search(r"&[A-Za-z#0-9]{1,12}$", cut)
+    if entity:
+        cut = cut[:entity.start()]
+    opening = re.findall(r"<(b|strong|i|em|u|ins|s|strike|del|code|pre)\b[^>]*>", cut, re.I)
+    closing = re.findall(r"</(b|strong|i|em|u|ins|s|strike|del|code|pre)>", cut, re.I)
+    for tag in opening[len(closing):]:
+        cut += f"</{tag}>"
+    return cut.rstrip() + "…"
 
 
 def send_message(
@@ -56,7 +97,7 @@ def send_message(
         return {"ok": False, "skipped": True, "error": "机器人 token 或用户 ID 未填写"}
     url = f"{API_BASE}/bot{token}/sendMessage"
     payload = json.dumps(
-        {"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
+        {"chat_id": chat_id, "text": truncate_html(text, 4000), "parse_mode": "HTML"},
         ensure_ascii=False,
     ).encode("utf-8")
     request = urllib.request.Request(
@@ -82,7 +123,7 @@ def send_message(
             if attempt + 1 < attempts:
                 time.sleep(0.5 * (attempt + 1))
     if last_error is not None:
-        return {"ok": False, "error": str(last_error), "attempts": attempts}
+        return {"ok": False, "error": _http_error(last_error), "attempts": attempts}
     if not body.get("ok"):
         return {"ok": False, "error": str(body.get("description") or "Telegram 返回失败")}
     result = body.get("result") or {}
@@ -115,7 +156,7 @@ def send_photo(
     payload = b"".join([
         field("chat_id", chat_id),
         field("parse_mode", "HTML"),
-        field("caption", caption[:1000]),
+        field("caption", truncate_html(caption, 1000)),
         (
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; "
             "filename=\"poster.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"
@@ -146,7 +187,7 @@ def send_photo(
             if attempt + 1 < attempts:
                 time.sleep(0.5 * (attempt + 1))
     if last_error is not None:
-        return {"ok": False, "error": str(last_error), "attempts": attempts}
+        return {"ok": False, "error": _http_error(last_error), "attempts": attempts}
     if not body.get("ok"):
         return {"ok": False, "error": str(body.get("description") or "Telegram 返回失败")}
     result = body.get("result") or {}
@@ -168,14 +209,25 @@ def fetch_emby_image(
     series_id = _text(item.get("SeriesId"))
     tags = _as_dict(item.get("ImageTags"))
     backdrops = item.get("BackdropImageTags")
+    backdrop_tag = _text(backdrops[0]) if isinstance(backdrops, list) and backdrops else ""
+    primary_tag = _text(tags.get("Primary"))
     candidates: list[tuple[str, str, str]] = []
-    if item_id and isinstance(backdrops, list) and backdrops:
-        candidates.append((item_id, "Backdrop", _text(backdrops[0])))
-    if item_id and _text(tags.get("Primary")):
-        candidates.append((item_id, "Primary", _text(tags.get("Primary"))))
+
+    def add(media_id: str, kind: str, tag: str) -> None:
+        candidate = (media_id, kind, tag)
+        if media_id and candidate not in candidates:
+            candidates.append(candidate)
+
+    # item.added payloads often ship without ImageTags; asking Emby for the
+    # current image anyway still yields a poster/backdrop in most versions.
+    if item_id:
+        add(item_id, "Backdrop", backdrop_tag)
+        add(item_id, "Primary", primary_tag)
+        add(item_id, "Primary", "")
+        add(item_id, "Backdrop", "")
     if series_id:
-        candidates.append((series_id, "Backdrop", ""))
-        candidates.append((series_id, "Primary", ""))
+        add(series_id, "Backdrop", "")
+        add(series_id, "Primary", "")
 
     max_size = 5 * 1024 * 1024
     for media_id, kind, tag in candidates:
@@ -222,6 +274,10 @@ def job_summary_text(job: dict[str, Any], aggregate: dict[str, Any]) -> str:
         ),
         f"生成 strm：{number('strm_created')}",
     ]
+    if number("media_downloaded") or number("media_failed"):
+        lines.append("伴生文件：下载 %d · 失败 %d" % (
+            number("media_downloaded"), number("media_failed"),
+        ))
     errors = [
         str(line) for line in (job.get("log") or [])
         if "错误：" in str(line) or "失效" in str(line)
@@ -547,10 +603,13 @@ def emby_play_caption(payload: dict[str, Any], stopped: bool = False) -> str:
     return "\n".join(lines)
 
 
-def emby_ingest_caption(items: list[dict[str, Any]]) -> str:
-    """Ingest caption: 'Show (year) 入库成功' + episode range + time + plot."""
-    if not items:
-        return ""
+def group_ingest_items(items: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Group buffered ingest events the same way the caption does.
+
+    A batch may contain many movies. Sending one photo with a caption for all
+    of them both produces a Telegram 400 (caption too long) and leaves all but
+    the first movie without an image. One notification per group fixes both.
+    """
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for item in items:
         if item.get("type") == "Episode":
@@ -558,38 +617,77 @@ def emby_ingest_caption(items: list[dict[str, Any]]) -> str:
         else:
             key = ("single", str(item.get("title") or "") + str(item.get("path") or ""))
         groups.setdefault(key, []).append(item)
+    return list(groups.values())
 
-    blocks: list[str] = []
-    for group in groups.values():
-        first = group[0]
-        year = _as_int(first.get("year"))
-        year_text = f" ({year})" if year else ""
-        if first.get("type") == "Episode":
-            series = _text(first.get("series")) or _text(first.get("title")) or "未知剧集"
-            heading = f"{series}{year_text} 入库成功"
-            season = _as_int(first.get("season"))
-            numbers = sorted({n for n in (_as_int(i.get("episode")) for i in group) if n is not None})
-            if numbers:
-                ep_text = f"E{numbers[0]:02d}"
-                if len(numbers) > 1:
-                    ep_text += f"-E{numbers[-1]:02d}"
-                season_text = f"S{season:02d} " if season is not None else ""
-                detail = f"集数：{season_text}{ep_text}，共 {len(group)} 集" if len(group) > 1 else f"集数：{season_text}{ep_text}"
-            else:
-                detail = ""
+
+def emby_ingest_caption_for_group(group: list[dict[str, Any]]) -> str:
+    """Caption for one show/movie group; each group gets its own photo."""
+    if not group:
+        return ""
+    first = group[0]
+    year = _as_int(first.get("year"))
+    year_text = f" ({year})" if year else ""
+    if first.get("type") == "Episode":
+        series = _text(first.get("series")) or _text(first.get("title")) or "未知剧集"
+        heading = f"{series}{year_text} 入库成功"
+        season = _as_int(first.get("season"))
+        numbers = sorted({n for n in (_as_int(i.get("episode")) for i in group) if n is not None})
+        if numbers:
+            ep_text = f"E{numbers[0]:02d}"
+            if len(numbers) > 1:
+                ep_text += f"-E{numbers[-1]:02d}"
+            season_text = f"S{season:02d} " if season is not None else ""
+            detail = f"集数：{season_text}{ep_text}，共 {len(group)} 集" if len(group) > 1 else f"集数：{season_text}{ep_text}"
         else:
-            heading = f"{_text(first.get('title')) or '未知媒体'}{year_text} 入库成功"
             detail = ""
-        block = [f"<b>{html.escape(heading)}</b>"]
-        if detail:
-            block.append(html.escape(detail))
-        block.append("时间：" + html.escape(_text(first.get("date")) or _stamp({})))
-        overview = _text(next((i.get("overview") for i in group if i.get("overview")), ""))
-        if overview:
-            short = overview[:110] + ("…" if len(overview) > 110 else "")
-            block.append("剧情：" + html.escape(short))
-        blocks.append("\n".join(block))
-    return "\n\n".join(blocks)
+    else:
+        heading = f"{_text(first.get('title')) or '未知媒体'}{year_text} 入库成功"
+        detail = ""
+    block = [f"<b>{html.escape(heading)}</b>"]
+    if detail:
+        block.append(html.escape(detail))
+    block.append("时间：" + html.escape(_text(first.get("date")) or _stamp({})))
+    overview = _text(next((i.get("overview") for i in group if i.get("overview")), ""))
+    if overview:
+        short = overview[:110] + ("…" if len(overview) > 110 else "")
+        block.append("剧情：" + html.escape(short))
+    return "\n".join(block)
+
+
+def emby_ingest_caption(items: list[dict[str, Any]]) -> str:
+    """Ingest caption: 'Show (year) 入库成功' + episode range + time + plot."""
+    return "\n\n".join(
+        text for text in (
+            emby_ingest_caption_for_group(group)
+            for group in group_ingest_items(items)
+        ) if text
+    )
+
+
+def emby_delete_caption(payload: dict[str, Any]) -> str:
+    """Delete notice in the same layout as the ingest notice, with a photo."""
+    item = _as_dict(payload.get("Item"))
+    title = _media_title(item, payload)
+    year = _as_int(item.get("ProductionYear"))
+    year_text = f" ({year})" if year else ""
+    lines = [f"<b>{html.escape(title)}{html.escape(year_text)} 已删除</b>"]
+    if _text(item.get("Type")) == "Episode":
+        season = _as_int(item.get("SeasonNumber"))
+        episode = _as_int(item.get("IndexNumber") or item.get("EpisodeNumber"))
+        if season is not None or episode is not None:
+            detail = "集数："
+            if season is not None:
+                detail += f"S{season:02d} "
+            if episode is not None:
+                detail += f"E{episode:02d}"
+            lines.append(html.escape(detail))
+    path = _text(item.get("Path"))
+    if path:
+        lines.append("路径：" + html.escape(path))
+    user = _user_name(payload)
+    if user:
+        lines.append("用户：" + html.escape(user))
+    return "\n".join(_tail(payload, lines))
 
 
 def emby_event_text(payload: dict[str, Any]) -> str | None:
