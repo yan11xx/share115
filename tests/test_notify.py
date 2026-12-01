@@ -46,6 +46,7 @@ class TestNotify(unittest.TestCase):
             "tg_bot_status": True,
             "tg_bot_token": "123:abc",
             "tg_bot_chat_id": "456",
+            "tg_bot_control": True,
             "emby_notify_status": True,
             "emby_webhook_token": "webhook-token",
             "emby_events": ["play_start", "play_stop", "ingest"],
@@ -60,6 +61,7 @@ class TestNotify(unittest.TestCase):
         self.assertEqual(cfg.notify.tg_bot_token, "123:abc")
         self.assertEqual(cfg.notify.tg_bot_chat_id, "456")
         self.assertTrue(cfg.notify.tg_bot_status)
+        self.assertTrue(cfg.notify.tg_bot_control)
         self.assertTrue(cfg.notify.emby_notify_status)
         self.assertEqual(cfg.notify.emby_webhook_token, "webhook-token")
         self.assertEqual(cfg.notify.emby_events, ["play_start", "play_stop", "ingest"])

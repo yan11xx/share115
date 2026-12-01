@@ -75,6 +75,8 @@ class NotifyConfig:
     tg_bot_status: bool = False
     tg_bot_token: str = ""
     tg_bot_chat_id: str = ""
+    # Allow share links sent by the configured chat id to start organize jobs
+    tg_bot_control: bool = False
     # Emby webhook -> Telegram notification (the webhook URL is protected by token)
     emby_notify_status: bool = False
     emby_webhook_token: str = ""
@@ -212,6 +214,7 @@ def config_from_dict(raw: dict[str, Any] | None = None) -> AppConfig:
     n.tg_bot_status = bool(notify.get("tg_bot_status", False))
     n.tg_bot_token = str(notify.get("tg_bot_token", "")).strip()
     n.tg_bot_chat_id = str(notify.get("tg_bot_chat_id", "")).strip()
+    n.tg_bot_control = bool(notify.get("tg_bot_control", False))
     n.emby_notify_status = bool(notify.get("emby_notify_status", False))
     n.emby_webhook_token = str(notify.get("emby_webhook_token", "")).strip()
     raw_events = notify.get("emby_events")
@@ -343,6 +346,7 @@ def config_to_dict(cfg: AppConfig) -> dict[str, Any]:
             "tg_bot_status": cfg.notify.tg_bot_status,
             "tg_bot_token": cfg.notify.tg_bot_token,
             "tg_bot_chat_id": cfg.notify.tg_bot_chat_id,
+            "tg_bot_control": cfg.notify.tg_bot_control,
             "emby_notify_status": cfg.notify.emby_notify_status,
             "emby_webhook_token": cfg.notify.emby_webhook_token,
             "emby_events": list(cfg.notify.emby_events),

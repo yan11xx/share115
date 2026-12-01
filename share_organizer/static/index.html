@@ -695,6 +695,8 @@
       <p class="sub">启用后，执行整理完成或整理失败时会向 Telegram 机器人推送汇总消息。配置与发送测试消息均在此完成；通知与 TMDB 共用「网络代理」页的配置，开启代理后走代理，关闭则直连。</p>
       <p class="hint" style="margin-bottom:16px">请单独申请一个 TG 机器人，不要和其它程序共用；申请后先和机器人随便说句话再配置。</p>
       <label class="check"><input type="checkbox" data-key="notify.tg_bot_status" data-type="bool"> 启用 Telegram 机器人通知</label>
+      <label class="check"><input type="checkbox" data-key="notify.tg_bot_control" data-type="bool"> 允许通过机器人发分享链接触发整理任务</label>
+      <p class="hint">开启后，直接给机器人发 115 分享链接即可执行整理；<code>/preview</code> 开头仅预览，<code>/force</code> 开头强制同步，<code>/start</code> 查看说明。只响应上面填写的用户 ID 的私聊消息，完成后会推送结果。</p>
       <div class="row form-2">
         <div><label>机器人 token（使用 @BotFather 获取）</label><input data-key="notify.tg_bot_token" data-type="str" type="password" placeholder="123456:ABCDEFGHIJK" autocomplete="new-password"></div>
         <div><label>用户 ID（与机器人对话后获取）</label><input data-key="notify.tg_bot_chat_id" data-type="str" placeholder="123456789"></div>

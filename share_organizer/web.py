@@ -1872,6 +1872,12 @@ def serve(store: RecordStore, config: AppConfig, host: str = "0.0.0.0", port: in
     app._logger().info("Web 控制台已监听 %s:%s", host, port)
     print("115share Organizer console listening on http://%s:%d" % (host, port))
 
+    # Inbound Telegram: share links from the configured admin chat can start
+    # organize jobs. The loop re-reads config every round, so enabling it in
+    # the web console takes effect without a restart.
+    from .tg_poller import start_poller
+    start_poller(app)
+
     # Optional pure-port Emby reverse proxies.
     # Use the DB-backed config so settings saved in the web console take effect
     # after a restart; the YAML file is only the initial fallback.

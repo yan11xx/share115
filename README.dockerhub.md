@@ -139,6 +139,7 @@ docker exec -it share-organizer python -m share_organizer.cli --set-admin-user '
 ## 🔔 消息通知
 
 - **Telegram**：「消息通知」页填机器人 token 与用户 ID，可点测试；整理完成/失败会推送汇总。
+- **机器人触发整理**：同页勾选「允许通过机器人发分享链接触发整理任务」后，直接给机器人发 115 分享链接（可粘贴整段 App 文本）即执行整理；`/preview` 开头只预览、`/force` 开头强制同步、`/start` 查看说明。只响应所填用户 ID 的私聊消息，任务完成后仍由通知推送结果。机器人需独占（不要与其它程序共用同一个 token）。
 - **Emby**：同页生成带 token 的 Webhook URL（`.../api/emby/webhook?token=...`），填进 Emby Webhooks 插件，内容类型选 `application/json`。六类事件可分别勾选：播放开始/停止、媒体入库（多集合并）、媒体删除、认证成功/失败。
 - 播放与入库用「大图 + 文字」的 Telegram 图文，海报从发出通知的那台 Emby 拉取；IP 后缀按私网显示 `本地局域网`、公网显示归属省市与运营商。
 - 两项通知与 TMDB 共用「网络代理」配置，开启走代理、关闭直连。
