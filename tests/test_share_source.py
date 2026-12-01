@@ -106,6 +106,118 @@ class TestP115ShareSource(unittest.TestCase):
         fake_client_cls.assert_called_once_with("fake-cookie")
         fake_client_cls.return_value.to_pickcode.assert_called_with("9876543210")
 
+    def test_bulk_enumeration_uses_downlist_with_full_path_and_pickcode(self):
+        """With a cookie, share_iter_files fetches the whole tree in one call."""
+        cfg = ShareConfig(
+            code="https://115.com/s/abc123?password=f7ak",
+            password="", api_interval=0, min_video_size_mb=0, cookie="fake-cookie",
+        )
+        # Root is snapped anonymously to find the top-level directory; bulk
+        # downlist then returns files with full paths (no pick_code / sha1).
+        root = [{"id": 100, "name": "TopDir", "is_dir": True, "size": 0}]
+        bulk = [
+            {"id": 9876543210, "name": "Movie.2024.1080p.mkv",
+             "size": 2000, "path": "/TopDir/Movie Dir/Movie.2024.1080p.mkv"},
+            {"id": 9876543211, "name": "Movie.2024.1080p.srt",
+             "size": 10, "path": "/TopDir/Movie Dir/Movie.2024.1080p.srt"},
+            {"id": 9876543212, "name": "RARBG.txt",
+             "size": 31, "path": "/TopDir/Movie Dir/RARBG.txt"},
+        ]
+
+        def iterdir(client, share_code, receive_code, cid=0, app="web", **kwargs):
+            self.assertIsNone(client, "root snap must stay anonymous")
+            for node in (root if cid == 0 else []):
+                yield dict(node)
+
+        fake_tool = mock.MagicMock()
+        fake_tool.share_iterdir.side_effect = iterdir
+        fake_tool.share_iter_files.return_value = bulk
+        fake_util = mock.MagicMock()
+        fake_util.share_extract_payload.return_value = {
+            "share_code": "abc123", "receive_code": "f7ak",
+        }
+        fake_client_cls = mock.MagicMock()
+        fake_client_cls.return_value.to_pickcode.side_effect = ["pc_movie", "pc_srt", "pc_txt"]
+        cfg.strm_route = "d"  # /d route needs pick_code for images/subtitles too
+
+        messages: list[str] = []
+        src = P115ShareSource(cfg, progress=messages.append)
+        with mock.patch.dict(
+            sys.modules,
+            {"p115client": mock.MagicMock(P115Client=fake_client_cls),
+             "p115client.tool": fake_tool, "p115client.util": fake_util},
+        ):
+            files = src.enumerate()
+
+        # Only video + data (srt) are kept; txt is filtered out.
+        self.assertEqual([f.name for f in files],
+                         ["Movie.2024.1080p.mkv", "Movie.2024.1080p.srt"])
+        self.assertEqual([f.pick_code for f in files], ["pc_movie", "pc_srt"])
+        # Full file path must be converted to its containing directory so
+        # parent-folder recognition matches the recursive enumeration.
+        self.assertEqual(files[0].path, "/TopDir/Movie Dir")
+        self.assertEqual(files[1].path, "/TopDir/Movie Dir")
+        fake_tool.share_iter_files.assert_called_once_with(
+            fake_client_cls.return_value, "abc123", "f7ak",
+            cid=100, app="android", timeout=mock.ANY,
+        )
+        # Only video/data need pick_code; the txt file is skipped before that.
+        self.assertEqual(fake_client_cls.return_value.to_pickcode.call_count, 2)
+        self.assertTrue(any("批量获取" in m for m in messages))
+
+    def test_bulk_failure_falls_back_to_anonymous_walk(self):
+        cfg = ShareConfig(
+            code="https://115.com/s/abc123?password=f7ak",
+            password="", api_interval=0, min_video_size_mb=0, cookie="fake-cookie",
+        )
+        tree = {
+            0: [{"id": 100, "name": "TopDir", "is_dir": True, "size": 0}],
+            100: [{"id": 1, "name": "Movie.2024.mp4", "is_dir": False,
+                   "size": 1000, "pickcode": "pc1"}],
+        }
+
+        def iterdir(client, share_code, receive_code, cid=0, app="web", **kwargs):
+            self.assertIsNone(client)
+            for node in tree.get(cid, []):
+                yield dict(node)
+
+        fake_tool = mock.MagicMock()
+        fake_tool.share_iterdir.side_effect = iterdir
+        fake_tool.share_iter_files.side_effect = OSError("HTTP Error 405")
+        fake_util = mock.MagicMock()
+        fake_util.share_extract_payload.return_value = {
+            "share_code": "abc123", "receive_code": "f7ak",
+        }
+        messages: list[str] = []
+        src = P115ShareSource(cfg, progress=messages.append)
+        with mock.patch.dict(
+            sys.modules,
+            {"p115client": mock.MagicMock(), "p115client.tool": fake_tool,
+             "p115client.util": fake_util},
+        ):
+            files = src.enumerate()
+
+        self.assertEqual([f.name for f in files], ["Movie.2024.mp4"])
+        self.assertEqual(files[0].pick_code, "pc1")
+        self.assertTrue(any("回退逐目录" in m for m in messages))
+
+    def test_no_cookie_skips_bulk_entirely(self):
+        """Without a cookie downlist cannot authenticate; stay anonymous."""
+        src = P115ShareSource(self.cfg)
+        fake_tool = mock.MagicMock()
+        fake_tool.share_iterdir.side_effect = self.fake_iterdir
+        fake_util = mock.MagicMock()
+        fake_util.share_extract_payload.return_value = {
+            "share_code": "abc123", "receive_code": "f7ak",
+        }
+        with mock.patch.dict(
+            sys.modules,
+            {"p115client": mock.MagicMock(), "p115client.tool": fake_tool,
+             "p115client.util": fake_util},
+        ):
+            src.enumerate()
+        fake_tool.share_iter_files.assert_not_called()
+
     def test_empty_code_raises_clear_error(self):
         src = P115ShareSource(ShareConfig(code=""))
         with self.assertRaises(ValueError) as ctx:

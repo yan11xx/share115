@@ -192,7 +192,7 @@ class P115ShareSource(ShareSource):
 
     def enumerate(self) -> list[ShareFile]:
         try:
-            from p115client.tool import share_iterdir  # type: ignore
+            from p115client.tool import share_iterdir, share_iter_files  # type: ignore
             from p115client import P115Client  # type: ignore
         except ImportError as exc:
             raise RuntimeError(
@@ -207,8 +207,9 @@ class P115ShareSource(ShareSource):
         if not receive_code:
             receive_code = (self.config.password or "").strip()
         # 115 的 share/snap 接口带登录态 Cookie 时会稳定返回 HTTP 405，
-        # 而匿名请求同一分享正常。因此枚举永远走匿名（client=None）；
-        # Cookie 只用来从 file_id 本地推算 pick_code（to_pickcode 不联网）。
+        # 而匿名请求同一分享正常。因此逐目录回退路径永远走匿名（client=None）。
+        # Cookie 有两个用途：本地推算 pick_code（不联网），以及批量枚举接口
+        # share_iter_files（Android share_downlist，必须登录态，但不受 snap 限流）。
         cookie = (self.config.cookie or "").strip()
         pickcode_client = None
         if cookie:
@@ -216,10 +217,139 @@ class P115ShareSource(ShareSource):
                 pickcode_client = P115Client(cookie)
             except Exception as exc:
                 raise RuntimeError("115 Cookie 无效，请在「115 账号」页重新登录授权：%s" % exc) from exc
-        files = list(self._walk(
+
+        # 大分享（实测 1000 个子目录）用 downlist 一次拿整棵树，避免逐个
+        # share/snap 请求触发 405；任何异常都回退到匿名逐目录枚举。
+        if pickcode_client is not None:
+            try:
+                bulk = self._enumerate_bulk(
+                    share_iter_files, share_iterdir, share_code, receive_code,
+                    client=pickcode_client, pickcode_client=pickcode_client,
+                )
+                if bulk is not None:
+                    return bulk
+            except Exception as exc:
+                self._report_message("批量枚举不可用，回退逐目录扫描：%s" % exc)
+
+        return list(self._walk(
             share_iterdir, share_code, receive_code,
             client=None, pickcode_client=pickcode_client,
         ))
+
+    def _report_message(self, text: str) -> None:
+        if not self.progress:
+            return
+        try:
+            self.progress(text)
+        except Exception:
+            pass
+
+    def _build_share_file(
+        self, node: dict[str, Any], path: str, share_code: str,
+        receive_code: str, pickcode_client: object | None,
+    ) -> ShareFile | None:
+        """Convert one enumeration entry into a ShareFile, or None if filtered.
+
+        Shared by the bulk (share_downlist) and recursive (share/snap) paths so
+        suffix filtering, minimum size and pick_code derivation behave the same
+        regardless of which 115 API produced the entry.
+        """
+        fid = str(node.get("id") or node.get("fid") or node.get("file_id") or "")
+        name = str(node.get("name") or "")
+        if not name or not fid:
+            return None
+        suffix_group, ext = file_suffix_group(self.config, name)
+        if not ext or suffix_group == "other":
+            return None
+        size = int(node.get("size") or 0)
+        # 最小体积只约束视频；图片/字幕文件本来就很小。
+        if suffix_group == "video" and size < self.config.min_video_size_mb * 1024 * 1024:
+            return None
+        pick_code = str(node.get("pick_code") or node.get("pickcode") or node.get("pc") or "")
+        # /d 路由的图片/字幕也需要 pick_code；/s 路由只靠三段 ID。
+        needs_pickcode = (suffix_group == "video" or
+                          str(self.config.strm_route).strip("/").lower() == "d")
+        if not pick_code and fid and pickcode_client is not None and needs_pickcode:
+            try:
+                pick_code = str(pickcode_client.to_pickcode(fid) or "")
+            except Exception:
+                pick_code = ""
+        return ShareFile(
+            file_id=fid,
+            name=name,
+            size=size,
+            path=path,
+            pick_code=pick_code,
+            sha1=str(node.get("sha1") or ""),
+            share_code=share_code,
+            receive_code=receive_code,
+            suffix_group=suffix_group,
+        )
+
+    def _enumerate_bulk(
+        self, share_iter_files: object, share_iterdir: object,
+        share_code: str, receive_code: str,
+        client: object, pickcode_client: object,
+    ) -> list[ShareFile] | None:
+        """Fetch the whole share tree with one downlist call per top-level dir.
+
+        ``share_iter_files`` (Android ``share_downlist``) returns every file
+        under a directory in a single request, including its full ``path``.
+        That avoids hundreds of ``share/snap`` calls, which 115 rate-limits
+        with HTTP 405. Returns None only when the bulk API is unusable, so the
+        caller falls back to the anonymous recursive walk.
+        """
+        # Root is snapped anonymously: snap with a cookie returns 405.
+        root_nodes = self._fetch_nodes(
+            share_iterdir, None, share_code, receive_code, 0
+        )
+        files: list[ShareFile] = []
+        top_dirs: list[tuple[str, str]] = []
+        for node in root_nodes:
+            if not isinstance(node, dict):
+                continue
+            fid = str(node.get("id") or node.get("fid") or node.get("file_id") or "")
+            name = str(node.get("name") or "")
+            is_dir = bool(node.get("is_dir")) or node.get("type") == "directory"
+            if is_dir and fid.isdigit():
+                top_dirs.append((fid, name))
+                continue
+            item = self._build_share_file(
+                node, "/", share_code, receive_code, pickcode_client
+            )
+            if item is not None:
+                files.append(item)
+
+        for top_id, top_name in top_dirs:
+            try:
+                bulk_nodes = list(share_iter_files(  # type: ignore[operator]
+                    client, share_code, receive_code,
+                    cid=int(top_id), app="android", timeout=_ENUM_TIMEOUT,
+                ))
+            except Exception as exc:
+                raise RuntimeError("批量枚举分享文件失败：%s" % exc) from exc
+            if not bulk_nodes:
+                # An empty subtree is suspicious: a mock/permission issue would
+                # otherwise silently drop every file in that directory.
+                raise RuntimeError("批量枚举返回空结果，改用逐目录扫描")
+            for node in bulk_nodes:
+                if not isinstance(node, dict):
+                    continue
+                full_path = str(node.get("path") or "")
+                # downlist returns a full file path; records store the
+                # containing directory so parent-folder recognition stays
+                # identical to the recursive (share/snap) enumeration.
+                dir_path = full_path.rsplit("/", 1)[0] if "/" in full_path else ""
+                dir_path = dir_path or ("/" + top_name)
+                item = self._build_share_file(
+                    node, dir_path, share_code, receive_code, pickcode_client
+                )
+                if item is not None:
+                    files.append(item)
+
+        self._report_message(
+            "批量获取 %d 个媒体文件（%d 个顶层目录）…" % (len(files), len(top_dirs))
+        )
         return files
 
     def _fetch_nodes(
@@ -276,7 +406,6 @@ class P115ShareSource(ShareSource):
         # Each element: (cid, display path). cid=0 is the share root.
         stack: list[tuple[int, str]] = [(0, "/")]
         seen_dirs: set[int] = set()
-        min_size = self.config.min_video_size_mb * 1024 * 1024
         dirs_done = 0
         files_found = 0
         deadline = time.monotonic() + _ENUM_TOTAL_TIMEOUT
@@ -322,37 +451,12 @@ class P115ShareSource(ShareSource):
                             stack.append((int(fid), path.rstrip("/") + "/" + name))
                         continue
 
-                    suffix_group, ext = file_suffix_group(self.config, name)
-                    if not ext or suffix_group == "other":
-                        continue
-                    size = int(node.get("size") or 0)
-                    # 最小体积只约束视频；图片/字幕文件本来就很小。
-                    if suffix_group == "video" and size < min_size:
-                        continue
-                    pick_code = str(
-                        node.get("pick_code") or node.get("pickcode") or node.get("pc") or ""
+                    item = self._build_share_file(
+                        node, path, share_code, receive_code, pickcode_client
                     )
-                    # 115 的分享枚举接口不返回 pick_code 字段（只有 id/sha1/pick_expire），
-                    # 但提取码可从 file_id 用登录用户的 stable_point 无损推算。
-                    # /d 路由的图片/字幕也需要 pick_code；/s 路由只靠三段 ID。
-                    needs_pickcode = suffix_group == "video" or str(self.config.strm_route).strip("/").lower() == "d"
-                    if not pick_code and fid and pickcode_client is not None and needs_pickcode:
-                        try:
-                            pick_code = str(pickcode_client.to_pickcode(fid) or "")
-                        except Exception:
-                            pick_code = ""
-                    files_found += 1
-                    yield ShareFile(
-                        file_id=fid,
-                        name=name,
-                        size=size,
-                        path=path,
-                        pick_code=pick_code,
-                        sha1=str(node.get("sha1") or ""),
-                        share_code=share_code,
-                        receive_code=receive_code,
-                        suffix_group=suffix_group,
-                    )
+                    if item is not None:
+                        files_found += 1
+                        yield item
 
             interval = float(self.config.api_interval or 0)
             if interval > 0 and self._slept_total < _MAX_TOTAL_SLEEP:
