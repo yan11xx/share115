@@ -42,6 +42,11 @@
   .topbar .sep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
   .link-btn { border: 0; background: transparent; color: var(--primary); font: inherit; font-size: 12px; cursor: pointer; padding: 4px 6px; }
   .link-btn:hover { text-decoration: underline; }
+  /* version badge + update hint */
+  .version-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 20px; padding: 3px 10px; white-space: nowrap; cursor: default; }
+  .version-badge.has-update { color: #b45309; background: var(--warn-soft); border-color: #fcd34d; cursor: pointer; }
+  .version-badge .dot-new { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px rgba(217,119,6,.14); }
+  .version-badge:hover.has-update { color: #92400e; }
 
   main { max-width: 1360px; margin: 0 auto; padding: 24px 32px 64px; }
 
@@ -342,6 +347,7 @@
   <div class="state">
     <span class="badge" id="loginBadge">115 检测中…</span><span class="dot" id="tmdbDot"></span><span id="tmdbState">TMDB 检测中…</span>
     <span class="sep"></span><span class="badge on" id="adminBadge">控制台</span>
+    <span class="version-badge" id="versionBadge" title="正在检查版本…">v…</span>
     <button class="link-btn" type="button" onclick="switchTab('logs'); window.scrollTo({top:0,behavior:'smooth'})">运行日志</button>
     <button class="link-btn" type="button" onclick="openAccountDialog()">账号设置</button>
     <button class="link-btn" type="button" onclick="logoutAdmin()">退出</button>
@@ -984,8 +990,27 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!r.authenticated) { location.replace('/login.html'); return; }
     const badge = document.getElementById('adminBadge');
     if (badge) badge.textContent = '控制台 · ' + (r.username || 'admin');
+    loadVersion();
   }).catch(() => location.replace('/login.html'));
 });
+
+// 右上角版本徽章：显示当前版本；发现更新时高亮并可点击查看发布页
+async function loadVersion() {
+  const el = document.getElementById('versionBadge');
+  if (!el) return;
+  try {
+    const r = await api('/api/version');
+    const current = String(r.current || '');
+    el.textContent = 'v' + current;
+    el.title = '当前版本 v' + current + (r.latest ? ' · 最新 v' + r.latest : '');
+    if (r.update_available) {
+      el.classList.add('has-update');
+      el.innerHTML = '<span class="dot-new"></span>v' + current + ' → v' + r.latest;
+      el.title = '有新版本 v' + r.latest + '，点击前往 Docker Hub 查看更新说明';
+      el.onclick = () => window.open(r.url, '_blank', 'noopener');
+    }
+  } catch (e) { el.textContent = 'v?'; el.title = '版本信息暂不可用'; }
+}
 
 /* ---------- console account ---------- */
 function rememberAdminUser(name) {

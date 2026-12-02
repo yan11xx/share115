@@ -26,6 +26,7 @@ API:
   GET  /api/organize/<id>           job status + log + report
   GET  /api/jobs                    recent jobs
   GET  /api/stats
+  GET  /api/version                  current + latest published version
   GET  /api/records?status=&type=&category=&keyword=&limit=&offset=
   GET  /api/categories                distinct category names for filters
   GET  /api/records/<id>
@@ -51,7 +52,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from . import app_log, container, notify
+from . import app_log, container, notify, version as version_mod
 from .auth import SESSION_COOKIE, AuthManager
 from .classifier import category_option_view, validate_category_values
 from .config import AppConfig, config_from_dict, config_to_dict
@@ -671,6 +672,10 @@ class WebApp:
     def tmdb_opener(self) -> Any:
         """Opener for TMDB image CDN, honoring the same web proxy settings."""
         return build_opener(self.config.proxy)
+
+    def version_info(self) -> dict[str, Any]:
+        """Current version plus a best-effort check for a newer published tag."""
+        return version_mod.version_info(version_mod.check_latest(self.tmdb_opener()))
 
     def _remove_stale_strm(self, old_path: str, new_path: str) -> int:
         """Delete the previous strm file when regeneration moved it to a new
@@ -1531,6 +1536,8 @@ def make_handler(app: WebApp, require_auth: bool = True) -> type[BaseHTTPRequest
                     self._unauthorized() if route.startswith("/api/")
                     else self._redirect_login()
                 )
+            if route == "/api/version":
+                return self._send(200, app.version_info())
             if route == "/api/auth/status":
                 user = self._session_user()
                 auth = self._auth()
