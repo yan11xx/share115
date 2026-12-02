@@ -80,11 +80,14 @@ def _record_view(rec: Any) -> dict[str, Any]:
     if not isinstance(snap, dict):
         snap = {}
     data["share_url"] = snap.get("share_url") or ""
-    data["parent_folder"] = snap.get("parent_folder") or ""
-    if not data["parent_folder"]:
-        # fall back to last path segment for older records
-        parts = [p for p in str(snap.get("path") or "").replace("\\", "/").split("/") if p]
-        data["parent_folder"] = parts[-1] if parts else ""
+    # Records table "来源" shows the share's root folder, i.e. the first path
+    # segment (e.g. /2026.12.1分享电影/电影目录/文件 → 2026.12.1分享电影).
+    # Older records stored the movie directory here; recompute from path so
+    # every row shows a short, consistent source label.
+    parts = [p for p in str(snap.get("path") or "").replace("\\", "/").split("/") if p]
+    name = str(snap.get("name") or "")
+    root = parts[0] if parts and parts[0] != name else ""
+    data["parent_folder"] = root or (snap.get("parent_folder") or "")
     return data
 
 

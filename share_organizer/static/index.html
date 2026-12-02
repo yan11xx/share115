@@ -23,6 +23,7 @@
     --err-soft: #fef2f2;
     --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.05);
     --radius: 12px;
+    --topbar-h: 65px;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
@@ -51,8 +52,18 @@
   .gate-banner span { color: #92400e; font-size: 12px; flex: 1; min-width: 220px; }
   .gate-banner button { background: #fff; border-color: var(--warn); color: #92400e; }
 
+  /* 统计卡片 + 标签栏：滚动时固定在顶栏下方 */
+  .sticky-head {
+    position: sticky;
+    top: var(--topbar-h);
+    z-index: 9;
+    background: var(--bg);
+    margin: -24px -32px 0;
+    padding: 24px 32px 16px;
+    border-bottom: 1px solid var(--border);
+  }
   /* stats */
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 14px; }
   .stat { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); position: relative; overflow: hidden; }
   .stat::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--primary); }
   .stat:nth-child(2)::before { background: var(--ok); }
@@ -63,7 +74,7 @@
   .stat span { font-size: 12px; color: var(--muted); }
 
   /* tabs */
-  .tabs { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 5px; margin-bottom: 20px; box-shadow: var(--shadow); overflow-x: auto; }
+  .tabs { display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 5px; margin-bottom: 0; box-shadow: var(--shadow); overflow-x: auto; }
   .tab { flex: 0 0 auto; border: 0; background: transparent; padding: 9px 18px; border-radius: 8px; color: var(--muted); font-size: 13px; font-weight: 550; cursor: pointer; transition: .15s; }
   .tab:hover { background: var(--bg); color: var(--text); }
   .tab.active { background: var(--primary); color: #fff; box-shadow: 0 2px 8px rgba(79,70,229,.28); }
@@ -146,6 +157,12 @@
   .file-line .orig { color: var(--muted); }
   .file-line .new { color: var(--text); font-weight: 600; }
   td.mini, .mini { font-size: 11.5px; color: var(--muted); }
+  /* 整理记录表：固定列宽，给「原 / 新」足够空间，来源只显示短目录名 */
+  table.records-table { table-layout: fixed; min-width: 1182px; }
+  table.records-table th, table.records-table td { overflow-wrap: anywhere; }
+  table.records-table td.time { white-space: nowrap; font-size: 11.5px; }
+  table.records-table .source-cell { word-break: break-word; }
+  table.records-table .source-cell .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
   td a { color: var(--primary); text-decoration: none; }
   td a:hover { text-decoration: underline; }
 
@@ -309,6 +326,7 @@
     .topbar { flex-wrap: wrap; padding: 14px 16px; }
     .topbar .state { margin-left: 0; flex-wrap: wrap; }
     main { padding: 16px 14px 48px; }
+    .sticky-head { margin: -16px -14px 0; padding: 16px 14px 12px; }
     .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .form-2, .form-3, .proxy-item .row { grid-template-columns: 1fr; }
     .card { padding: 18px 16px; }
@@ -329,6 +347,7 @@
   </div>
 </header>
 <main>
+ <div class="sticky-head">
   <div class="stats" id="stats"></div>
 
   <nav class="tabs">
@@ -343,6 +362,7 @@
     <button class="tab" data-tab="records" onclick="switchTab('records')">同步与整理记录</button>
     <button class="tab" data-tab="notify"  onclick="switchTab('notify')">消息通知</button>
   </nav>
+ </div>
 
   <!-- 分享同步 -->
   <div class="panel" id="panel-share">
@@ -658,7 +678,12 @@
         <span class="hint">/s 分享直连无需填写（快照已保存）；仅在快照缺分享码/提取码或需换链接时填；不会改变记录来源</span>
       </div>
       <div class="table-wrap">
-        <table>
+        <table class="records-table">
+          <colgroup>
+            <col style="width:40px"><col style="width:76px"><col style="width:116px">
+            <col style="width:380px"><col style="width:60px"><col style="width:110px">
+            <col style="width:110px"><col style="width:150px"><col style="width:70px"><col style="width:70px">
+          </colgroup>
           <thead><tr><th title="全选可见记录"><input type="checkbox" id="checkAll" onchange="toggleAll(this)"></th><th>状态</th><th>生成时间</th><th>文件（原 / 新）</th><th>类型</th><th>TMDb</th><th>分类</th><th>来源</th><th>操作</th><th>删除</th></tr></thead>
           <tbody id="records"></tbody>
         </table>
@@ -890,6 +915,14 @@ let correctingIds = [];
 let correctionDone = false;
 let logTimer = null;
 let a115Ready = false;
+
+// 顶栏在窄屏可能换行，实时同步吸顶偏移量，保证卡片/标签栏紧贴其下方
+function syncStickyOffset() {
+  const bar = document.querySelector('.topbar');
+  if (bar) document.documentElement.style.setProperty('--topbar-h', bar.offsetHeight + 'px');
+}
+window.addEventListener('resize', syncStickyOffset);
+syncStickyOffset();
 
 function switchTab(name) {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
@@ -2366,7 +2399,7 @@ async function loadRecords(page) {
         `<td>${opts.media}</td>` +
         `<td>${opts.tmdb}</td>` +
         `<td>${esc(opts.category)}</td>` +
-        `<td>${opts.source}</td>` +
+        `<td class="source-cell">${opts.source}</td>` +
         `<td>${opts.action}</td>` +
         `<td>${opts.del || ''}</td>`;
       return tr;
