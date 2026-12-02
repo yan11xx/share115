@@ -158,11 +158,12 @@
   .file-line .new { color: var(--text); font-weight: 600; }
   td.mini, .mini { font-size: 11.5px; color: var(--muted); }
   /* 整理记录表：固定列宽，给「原 / 新」足够空间，来源只显示短目录名 */
-  table.records-table { table-layout: fixed; min-width: 1182px; }
+  table.records-table { table-layout: fixed; min-width: 1228px; }
   table.records-table th, table.records-table td { overflow-wrap: anywhere; }
   table.records-table td.time { white-space: nowrap; font-size: 11.5px; }
   table.records-table .source-cell { word-break: break-word; }
   table.records-table .source-cell .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
+  table.records-table button { white-space: nowrap; }
   td a { color: var(--primary); text-decoration: none; }
   td a:hover { text-decoration: underline; }
 
@@ -680,9 +681,9 @@
       <div class="table-wrap">
         <table class="records-table">
           <colgroup>
-            <col style="width:40px"><col style="width:76px"><col style="width:116px">
+            <col style="width:40px"><col style="width:86px"><col style="width:120px">
             <col style="width:380px"><col style="width:60px"><col style="width:110px">
-            <col style="width:110px"><col style="width:150px"><col style="width:70px"><col style="width:70px">
+            <col style="width:110px"><col style="width:150px"><col style="width:86px"><col style="width:86px">
           </colgroup>
           <thead><tr><th title="全选可见记录"><input type="checkbox" id="checkAll" onchange="toggleAll(this)"></th><th>状态</th><th>生成时间</th><th>文件（原 / 新）</th><th>类型</th><th>TMDb</th><th>分类</th><th>来源</th><th>操作</th><th>删除</th></tr></thead>
           <tbody id="records"></tbody>
